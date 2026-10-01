@@ -6,6 +6,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus, type MyFilm } from "@/lib/filmStatus";
+import { CATEGORIES, inCategory, type Category } from "@/lib/categories";
 import { languageName } from "@/lib/format";
 import { moodLabel } from "@/lib/moods";
 import { useLibrary, type LibraryFilm } from "@/lib/useLibrary";
@@ -50,7 +51,7 @@ function Browse() {
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [q, setQ] = useState("");
   const [hideSeen, setHideSeen] = useState(false);
-  const [kind, setKind] = useState<"movie" | "tv" | null>(null);
+  const [category, setCategory] = useState<Category | null>(null);
   const [open, setOpen] = useState<LibraryFilm | null>(null);
   // "Mark what you've seen": ticks apply instantly and save in the background.
   const [marking, setMarking] = useState(false);
@@ -100,12 +101,18 @@ function Browse() {
         (source !== "groups" || f.recs.length > 0) &&
         (source !== "list" || onList.has(f.film.id)) &&
         (!hideSeen || mine.get(f.film.id)?.status !== "watched") &&
-        (!kind || f.film.media_type === kind) &&
+        (!category || inCategory(f.film, category)) &&
         (!term ||
           f.film.title.toLowerCase().includes(term) ||
           f.film.original_title?.toLowerCase().includes(term)),
     );
-  }, [all, list, source, mine, q, hideSeen, kind]);
+  }, [all, list, source, mine, q, hideSeen, category]);
+
+  // Films and Series always; the rest only when the library has something in them.
+  const categories = useMemo(
+    () => CATEGORIES.filter((c) => c.value === "movie" || c.value === "tv" || (all ?? []).some((f) => inCategory(f.film, c.value))),
+    [all],
+  );
 
   const rows = useMemo(() => {
     if (view === "language") return shelves(visible, (f) => [languageName(f.film.original_language)]);
@@ -201,14 +208,22 @@ function Browse() {
             <span className="w-px shrink-0 bg-line" />
           </>
         )}
-        {(["movie", "tv"] as const).map((k) => (
-          <button key={k} className={kind === k ? "chip-on" : "chip"} onClick={() => setKind(kind === k ? null : k)}>
-            {k === "movie" ? "Films" : "Series"}
-          </button>
-        ))}
         <button className={hideSeen ? "chip-on" : "chip"} onClick={() => setHideSeen(!hideSeen)}>
           Hide seen
         </button>
+      </div>
+
+      {/* Categories get their own row so they're visible without scrolling */}
+      <div className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4">
+        {categories.map((c) => (
+          <button
+            key={c.value}
+            className={category === c.value ? "chip-on" : "chip"}
+            onClick={() => setCategory(category === c.value ? null : c.value)}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
 
       {all && all.length > 0 && !marking && unseen > 0 && (
