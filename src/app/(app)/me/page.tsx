@@ -1,0 +1,206 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Dices, LogOut, Pencil, Plus, ThumbsDown, ThumbsUp } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { useLibrary } from "@/lib/useLibrary";
+import { useMe } from "@/lib/useMe";
+import type { MyFilm } from "@/lib/filmStatus";
+import type { Film, FilmStatus } from "@/lib/types";
+import { Avatar } from "@/components/Avatar";
+import { FilmSheet } from "@/components/FilmSheet";
+import { NameForm } from "@/components/NameForm";
+import { PosterTile } from "@/components/PosterTile";
+
+type Entry = { tmdb_id: number; status: FilmStatus; reaction: -1 | 1 | null; films: Film };
+type Feedback = {
+  tmdb_id: number;
+  user_id: string;
+  reaction: -1 | 1 | null;
+  profiles: { display_name: string | null } | null;
+  films: { title: string } | null;
+};
+
+export default function MePage() {
+  const router = useRouter();
+  const { me, reload: reloadMe } = useMe();
+  const supabase = useMemo(() => createClient(), []);
+  const library = useLibrary();
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [tab, setTab] = useState<"watchlist" | "watched">("watchlist");
+  const [open, setOpen] = useState<Entry | null>(null);
+  const [editingName, setEditingName] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!me) return;
+    const { data } = await supabase
+      .from("user_films")
+      .select("tmdb_id, status, reaction, films(*)")
+      .eq("user_id", me.id)
+      .neq("status", "dismissed")
+      .order("updated_at", { ascending: false });
+    setEntries((data as unknown as Entry[]) ?? []);
+
+    // How your recommendations landed: group-mates who watched a film you recommended.
+    const { data: recs } = await supabase.from("recommendations").select("tmdb_id").eq("recommended_by", me.id);
+    const ids = [...new Set((recs ?? []).map((r) => r.tmdb_id as number))];
+    if (!ids.length) return setFeedback([]);
+    const { data: fb } = await supabase
+      .from("user_films")
+      .select("tmdb_id, user_id, reaction, profiles(display_name), films(title)")
+      .in("tmdb_id", ids)
+      .neq("user_id", me.id)
+      .eq("status", "watched")
+      .order("updated_at", { ascending: false })
+      .limit(20);
+    setFeedback((fb as unknown as Feedback[]) ?? []);
+  }, [me, supabase]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
+    void load();
+  }, [load]);
+
+  async function signOut() {
+    await supabase.auth.signOut();
+    router.replace("/login");
+    router.refresh();
+  }
+
+  const counts = {
+    watchlist: (entries ?? []).filter((e) => e.status === "watchlist").length,
+    watched: (entries ?? []).filter((e) => e.status === "watched").length,
+  };
+  const shown = (entries ?? []).filter((e) => e.status === tab);
+  const loved = (entries ?? []).filter((e) => e.reaction === 1).length;
+  const recsFor = (tmdbId: number) => library.films?.find((f) => f.film.tmdb_id === tmdbId)?.recs ?? [];
+  const myState = (e: Entry): MyFilm => ({ status: e.status, reaction: e.reaction });
+
+  return (
+    <section>
+      <div className="flex items-center gap-4">
+        {me && <Avatar name={me.display_name} seed={me.id} size={56} />}
+        <div className="min-w-0 flex-1">
+          <h1 className="display truncate text-[36px] leading-none">{me?.display_name ?? "My list"}</h1>
+          <p className="mt-1.5 text-xs text-faint">
+            {counts.watched} watched · {loved} loved · {counts.watchlist} queued
+          </p>
+        </div>
+        <button className="rounded-full p-2 text-faint hover:text-text" onClick={() => setEditingName(!editingName)} aria-label="Edit name">
+          <Pencil className="h-4 w-4" />
+        </button>
+      </div>
+      {editingName && me && (
+        <div className="card mt-4 animate-rise p-4">
+          <NameForm
+            userId={me.id}
+            initial={me.display_name ?? ""}
+            onSaved={() => {
+              setEditingName(false);
+              void reloadMe();
+            }}
+          />
+        </div>
+      )}
+
+      <Link href="/me/add" className="btn-ghost mt-6 w-full">
+        <Plus className="h-4 w-4" /> Add a film to my list
+      </Link>
+
+      <div className="mt-3 grid grid-cols-2 rounded-2xl border border-line bg-surface p-1">
+        {(["watchlist", "watched"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`rounded-xl py-2 text-sm font-medium transition ${tab === t ? "bg-surface-3 text-text shadow" : "text-faint"}`}
+          >
+            {t === "watchlist" ? "To watch" : "Watched"} <span className="text-faint">{counts[t]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-6">
+        {entries === null ? (
+          <div className="grid grid-cols-3 gap-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="aspect-[2/3] animate-pulse rounded-xl bg-surface-2" />
+            ))}
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-line p-8 text-center">
+            <p className="display text-2xl">{tab === "watchlist" ? "Nothing queued" : "Nothing watched yet"}</p>
+            <p className="mt-1 text-sm text-muted">
+              {tab === "watchlist"
+                ? "Add films you've been meaning to watch, or let the app choose for you."
+                : "Films you mark as seen show up here."}
+            </p>
+            {tab === "watchlist" && (
+              <Link href="/" className="btn-primary mt-5">
+                <Dices className="h-4 w-4" /> Pick for me
+              </Link>
+            )}
+          </div>
+        ) : (
+          <div className="grid animate-rise grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4">
+            {shown.map((e) => (
+              <div key={e.tmdb_id} className="relative">
+                <PosterTile film={e.films} mine={tab === "watchlist" ? undefined : myState(e)} onOpen={() => setOpen(e)} />
+                {e.reaction !== null && (
+                  <span
+                    className={`absolute top-1.5 left-1.5 rounded-full bg-black/70 p-1 backdrop-blur ${
+                      e.reaction === 1 ? "text-good" : "text-bad"
+                    }`}
+                  >
+                    {e.reaction === 1 ? <ThumbsUp className="h-3 w-3" /> : <ThumbsDown className="h-3 w-3" />}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {feedback.length > 0 && (
+        <div className="mt-12">
+          <h2 className="display mb-4 text-[26px]">How your picks landed</h2>
+          <ul className="card divide-y divide-line">
+            {feedback.map((f) => (
+              <li key={`${f.tmdb_id}-${f.user_id}`} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <Avatar name={f.profiles?.display_name} seed={f.user_id} size={30} />
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold">{f.profiles?.display_name ?? "Someone"}</span>
+                  <span className="text-muted"> watched </span>
+                  <span className="font-medium">{f.films?.title}</span>
+                </p>
+                {f.reaction === 1 && <ThumbsUp className="h-4 w-4 shrink-0 text-good" />}
+                {f.reaction === -1 && <ThumbsDown className="h-4 w-4 shrink-0 text-bad" />}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <button className="btn-quiet mt-12 -ml-3" onClick={signOut}>
+        <LogOut className="h-4 w-4" /> Sign out
+      </button>
+
+      {open && me && (
+        <FilmSheet
+          film={open.films}
+          recs={recsFor(open.tmdb_id)}
+          mine={myState(open)}
+          meId={me.id}
+          onClose={() => setOpen(null)}
+          onChanged={() => {
+            setOpen(null);
+            void load();
+            void library.reload();
+          }}
+        />
+      )}
+    </section>
+  );
+}
