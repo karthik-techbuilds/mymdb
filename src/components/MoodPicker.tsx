@@ -1,6 +1,6 @@
 import { MAX_MOODS, MOODS } from "@/lib/moods";
 
-// Up to three mood tags for a recommendation.
+// Up to MAX_MOODS mood tags for a recommendation.
 export function MoodPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div>
