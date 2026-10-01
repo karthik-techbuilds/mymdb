@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Dices, Eye, Play, RotateCcw, SlidersHorizontal, Timer, Tv, X, type LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { CATEGORIES, inCategory, type Category } from "@/lib/categories";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { useMe } from "@/lib/useMe";
 import { languageName } from "@/lib/format";
@@ -24,11 +25,11 @@ const REROLLS = 1;
 // Long enough to feel like a draw, short enough not to annoy.
 const SHUFFLE_MS = 1100;
 
-const KINDS = [
-  { label: "Films or series", value: null },
-  { label: "Films", value: "movie" },
-  { label: "Series", value: "tv" },
-] as const;
+// "What": everything, or one of Browse's categories (films, series, anime, animation, documentaries).
+const KINDS: { label: string; value: Category | null }[] = [
+  { label: "Anything", value: null },
+  ...CATEGORIES.map((c) => ({ label: c.label, value: c.value })),
+];
 
 // Film length (minutes); doesn't limit series.
 const RUNTIMES = [
@@ -62,7 +63,7 @@ type Rewatch = (typeof REWATCH)[number]["value"];
 type Filters = {
   source: Source;
   group: string | null;
-  kind: "movie" | "tv" | null;
+  kind: Category | null;
   maxRuntime: number | null;
   maxSeasons: number | null;
   language: string | null;
@@ -195,7 +196,7 @@ function Pick() {
   }, [quick]);
 
   // Filter chips come from what's actually in the chosen source, most common first.
-  const { languages, genres, moods, posters, size } = useMemo(() => {
+  const { languages, genres, moods, posters, size, kinds } = useMemo(() => {
     const lang = new Map<string, number>();
     const gen = new Map<string, number>();
     const md = new Map<string, number>();
@@ -215,7 +216,15 @@ function Pick() {
       if (r.films?.poster_path) posters.add(r.films.poster_path);
     }
     const sort = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    return { languages: sort(lang), genres: sort(gen), moods: sort(md), posters: [...posters], size: rows.length };
+    // Films and Series always; anime, animation and documentaries only when there's one to pick.
+    const kinds = KINDS.filter(
+      (k) =>
+        k.value === null ||
+        k.value === "movie" ||
+        k.value === "tv" ||
+        rows.some((r) => r.films && inCategory(r.films, k.value!)),
+    );
+    return { languages: sort(lang), genres: sort(gen), moods: sort(md), posters: [...posters], size: rows.length, kinds };
   }, [pool, listPool, f.source, f.rewatch]);
 
   function startShuffle() {
@@ -445,10 +454,10 @@ function Pick() {
             </FilterRow>
           )}
           <FilterRow label="What">
-            <Chips options={KINDS.map((k) => ({ label: k.label, value: k.value }))} value={f.kind} onChange={filter("kind")} />
+            <Chips options={kinds} value={f.kind} onChange={filter("kind")} />
           </FilterRow>
           {f.kind !== "tv" && (
-            <FilterRow label={f.kind ? "Length" : "Film length"}>
+            <FilterRow label={f.kind === "movie" ? "Length" : "Film length"}>
               <Chips
                 options={RUNTIMES.map((r) => ({ label: r.label, value: r.value }))}
                 value={f.maxRuntime}
@@ -457,7 +466,7 @@ function Pick() {
             </FilterRow>
           )}
           {f.kind !== "movie" && (
-            <FilterRow label={f.kind ? "Seasons" : "Series size"}>
+            <FilterRow label={f.kind === "tv" ? "Seasons" : "Series size"}>
               <Chips
                 options={SEASONS.map((x) => ({ label: x.label, value: x.value }))}
                 value={f.maxSeasons}

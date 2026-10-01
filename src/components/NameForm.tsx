@@ -11,8 +11,10 @@ export function NameForm({ userId, initial = "", onSaved }: { userId: string; in
   return (
     <form
       className="space-y-3"
+      noValidate
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!name.trim()) return setError("Type a name first.");
         setBusy(true);
         const { error } = await createClient()
           .from("profiles")
@@ -25,14 +27,16 @@ export function NameForm({ userId, initial = "", onSaved }: { userId: string; in
     >
       <input
         className="input"
-        required
         maxLength={40}
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError(null);
+        }}
         placeholder="What should friends call you?"
         autoComplete="nickname"
       />
-      <button className="btn-primary w-full" disabled={busy || !name.trim()}>
+      <button className="btn-primary w-full" disabled={busy}>
         {busy ? "Saving…" : "Save"}
       </button>
       {error && <p className="text-sm text-bad">{error}</p>}

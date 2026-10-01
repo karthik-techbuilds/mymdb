@@ -23,6 +23,7 @@ export default function GroupsPage() {
   const [invite, setInvite] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   useEffect(() => {
     supabase
@@ -37,9 +38,10 @@ export default function GroupsPage() {
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (!name.trim()) return setError("Give the group a name first.");
     setBusy(true);
     setError(null);
-    const { data, error } = await supabase.rpc("create_group", { p_name: name });
+    const { data, error } = await supabase.rpc("create_group", { p_name: name.trim() });
     setBusy(false);
     if (error) return setError(error.message);
     router.push(`/groups/${data}`);
@@ -49,7 +51,8 @@ export default function GroupsPage() {
     e.preventDefault();
     // Accept a pasted invite link or the bare code.
     const code = invite.trim().split("/").filter(Boolean).pop();
-    if (code) router.push(`/join/${encodeURIComponent(code)}`);
+    if (!code) return setJoinError("Paste the invite link or code a friend sent you.");
+    router.push(`/join/${encodeURIComponent(code)}`);
   }
 
   return (
@@ -98,37 +101,51 @@ export default function GroupsPage() {
       </ul>
 
       <div className="mt-10 grid gap-4">
-        <form onSubmit={create} className="card space-y-3 p-5">
+        <form onSubmit={create} noValidate className="card space-y-3 p-5">
           <p className="display text-2xl">Start a group</p>
           <input
             className="input"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              setError(null);
+            }}
             placeholder="e.g. College gang, Family"
             maxLength={60}
-            required
+            aria-label="Group name"
           />
-          <button className="btn-primary w-full" disabled={busy || !name.trim()}>
+          <button className="btn-primary w-full" disabled={busy}>
             <Plus className="h-4 w-4" /> Create group
           </button>
+          {error && (
+            <p className="text-sm text-bad" role="alert">
+              {error}
+            </p>
+          )}
         </form>
 
-        <form onSubmit={join} className="card space-y-3 p-5">
+        <form onSubmit={join} noValidate className="card space-y-3 p-5">
           <p className="display text-2xl">Have an invite?</p>
           <input
             className="input"
             value={invite}
-            onChange={(e) => setInvite(e.target.value)}
+            onChange={(e) => {
+              setInvite(e.target.value);
+              setJoinError(null);
+            }}
             placeholder="Paste the invite link or code"
-            required
+            aria-label="Invite link or code"
           />
-          <button className="btn-ghost w-full" disabled={!invite.trim()}>
+          <button className="btn-ghost w-full">
             <Link2 className="h-4 w-4" /> Join
           </button>
+          {joinError && (
+            <p className="text-sm text-bad" role="alert">
+              {joinError}
+            </p>
+          )}
         </form>
       </div>
-
-      {error && <p className="mt-4 text-sm text-bad">{error}</p>}
     </section>
   );
 }

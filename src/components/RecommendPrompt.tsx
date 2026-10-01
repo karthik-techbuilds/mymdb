@@ -54,6 +54,7 @@ export function RecommendPrompt({
   }, [groups, onDone]);
 
   async function send() {
+    if (!chosen.length) return setError("Pick the group(s) to share it with.");
     setBusy(true);
     setError(null);
     const { error } = await supabase.from("recommendations").insert(
@@ -103,7 +104,10 @@ export function RecommendPrompt({
               <button
                 key={g.id}
                 className={on ? "chip-on" : "chip"}
-                onClick={() => setChosen(on ? chosen.filter((x) => x !== g.id) : [...chosen, g.id])}
+                onClick={() => {
+                  setChosen(on ? chosen.filter((x) => x !== g.id) : [...chosen, g.id]);
+                  setError(null);
+                }}
               >
                 {g.name}
               </button>
@@ -123,7 +127,7 @@ export function RecommendPrompt({
         <button className="btn-ghost" onClick={() => onDone(false)} disabled={busy}>
           Not now
         </button>
-        <button className="btn-primary" onClick={send} disabled={busy || chosen.length === 0}>
+        <button className="btn-primary" onClick={send} disabled={busy}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {vouchIn ? "Vouch" : "Recommend"}
         </button>
       </div>
