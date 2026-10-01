@@ -1,110 +1,86 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { normalizeUsername, PIN_RE, USERNAME_RE, usernameToEmail } from "@/lib/auth";
 
-// Email + one-time code rather than a magic link: on iPhone an installed web
-// app and Safari keep separate sessions, so a link opened from Mail would sign
-// in Safari, not the app.
-//
-// NEXT_PUBLIC_DEV_PASSWORD_LOGIN=true swaps this for email + password so the
-// app can be tested before email sending (SMTP) is set up. Needs "Confirm
-// email" turned off in Supabase. Never enable it for real users.
-const DEV_PASSWORD_LOGIN = process.env.NEXT_PUBLIC_DEV_PASSWORD_LOGIN === "true";
-// NEXT_PUBLIC_DEV_GUEST_LOGIN=true skips this screen entirely: each browser
-// becomes its own anonymous Supabase user (a private window = a second person).
-// Needs "Allow anonymous sign-ins" in Supabase. Testing only.
-const DEV_GUEST_LOGIN = process.env.NEXT_PUBLIC_DEV_GUEST_LOGIN === "true";
+type Mode = "signin" | "signup";
 
 function LoginForm() {
   const router = useRouter();
   const next = useSearchParams().get("next");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [password, setPassword] = useState("");
-  const [step, setStep] = useState<"email" | "code">("email");
+  // Arriving from an invite link usually means a new person.
+  const [mode, setMode] = useState<Mode>(next?.startsWith("/join/") ? "signup" : "signin");
+  const [username, setUsername] = useState("");
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [guest, setGuest] = useState(DEV_GUEST_LOGIN);
-  const guestTried = useRef(false);
 
-  useEffect(() => {
-    if (!DEV_GUEST_LOGIN || guestTried.current) return;
-    guestTried.current = true;
-    createClient()
-      .auth.signInAnonymously()
-      .then(({ error }) => {
-        if (!error) return signedIn();
-        setGuest(false);
-        setError(
-          error.code === "anonymous_provider_disabled"
-            ? 'Guest sign-in is off. Turn on "Allow anonymous sign-ins" in Supabase → Authentication → Sign In / Providers.'
-            : error.message,
-        );
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
-  }, []);
+  const user = normalizeUsername(username);
+  const validUser = USERNAME_RE.test(user);
+  const ready = validUser && PIN_RE.test(pin) && (mode === "signin" || pin === pin2);
 
-  async function sendCode(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!ready) return;
     setBusy(true);
     setError(null);
-    const { error } = await createClient().auth.signInWithOtp({
-      email: email.trim(),
-      options: { shouldCreateUser: true },
-    });
+    const auth = createClient().auth;
+    const creds = { email: usernameToEmail(user), password: pin };
+    const { data, error } = mode === "signin" ? await auth.signInWithPassword(creds) : await auth.signUp(creds);
     setBusy(false);
-    if (error) return setError(error.message);
-    setStep("code");
-  }
 
-  async function verify(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const { error } = await createClient().auth.verifyOtp({
-      email: email.trim(),
-      token: code.trim(),
-      type: "email",
-    });
-    setBusy(false);
-    if (error) return setError(error.message);
-    signedIn();
-  }
-
-  function signedIn() {
+    if (error) {
+      if (error.code === "invalid_credentials") return setError("Wrong username or PIN.");
+      if (error.code === "user_already_exists") return setError("That username is taken. Try another.");
+      if (error.code === "over_request_rate_limit" || error.status === 429) {
+        return setError("Too many attempts. Wait a few minutes and try again.");
+      }
+      return setError(error.message);
+    }
+    if (!data.session) {
+      return setError('Sign-up needs "Confirm email" turned off in Supabase → Authentication → Sign In / Providers → Email.');
+    }
     // Only follow in-app paths, never an absolute URL from the query string.
     router.replace(next?.startsWith("/") && !next.startsWith("//") ? next : "/");
     router.refresh();
   }
 
-  async function passwordAuth(kind: "signin" | "signup") {
-    setBusy(true);
+  function switchMode(m: Mode) {
+    setMode(m);
     setError(null);
-    const auth = createClient().auth;
-    const creds = { email: email.trim(), password };
-    const { data, error } =
-      kind === "signin" ? await auth.signInWithPassword(creds) : await auth.signUp(creds);
-    setBusy(false);
-    if (error?.code === "invalid_credentials") {
-      return setError("Wrong password, or no account with this email yet. New here? Tap Create account.");
-    }
-    if (error) return setError(error.message);
-    if (!data.session) {
-      return setError('No session returned. Turn off "Confirm email" in Supabase → Authentication → Sign In / Providers → Email.');
-    }
-    signedIn();
+    setPin("");
+    setPin2("");
   }
 
-  if (guest) {
-    return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 text-muted">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
-        Signing you in as a test user…
-      </main>
-    );
-  }
+  const pinInput = (value: string, set: (v: string) => void, label: string, autoComplete: string) => (
+    <div className="relative">
+      <input
+        className="input pr-12 tracking-[0.35em] placeholder:tracking-normal"
+        type={showPin ? "text" : "password"}
+        inputMode="numeric"
+        autoComplete={autoComplete}
+        maxLength={6}
+        required
+        value={value}
+        onChange={(e) => set(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        placeholder={label}
+        aria-label={label}
+      />
+      <button
+        type="button"
+        className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-faint"
+        onClick={() => setShowPin(!showPin)}
+        aria-label={showPin ? "Hide PIN" : "Show PIN"}
+      >
+        {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
@@ -113,95 +89,57 @@ function LoginForm() {
       </h1>
       <p className="display mt-3 animate-rise text-2xl text-muted">Film picks from your people, one at a time.</p>
 
-      {DEV_PASSWORD_LOGIN ? (
-        <form
-          className="mt-10 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void passwordAuth("signin");
-          }}
-        >
-          <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">
-            Testing mode: password sign-in, no emails sent.
-          </p>
-          <input
-            className="input"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-          <input
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password (6+ characters)"
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn-primary" disabled={busy}>
-              Sign in
-            </button>
-            <button type="button" className="btn-ghost" disabled={busy} onClick={() => passwordAuth("signup")}>
-              Create account
-            </button>
-          </div>
-        </form>
-      ) : step === "email" ? (
-        <form onSubmit={sendCode} className="mt-10 space-y-3">
-          <label className="block text-sm text-muted" htmlFor="email">
-            Your email
-          </label>
-          <input
-            id="email"
-            className="input"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-          <button className="btn-primary w-full" disabled={busy}>
-            {busy ? "Sending…" : "Send me a code"}
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={verify} className="mt-10 space-y-3">
-          <label className="block text-sm text-muted" htmlFor="code">
-            Enter the code we emailed to <span className="text-text">{email}</span>
-          </label>
-          <input
-            id="code"
-            className="input text-center text-2xl tracking-[0.4em]"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6,10}"
-            required
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-          />
-          <button className="btn-primary w-full" disabled={busy}>
-            {busy ? "Checking…" : "Sign in"}
-          </button>
+      <div className="mt-10 grid grid-cols-2 rounded-2xl border border-line bg-surface p-1">
+        {(["signin", "signup"] as const).map((m) => (
           <button
+            key={m}
             type="button"
-            className="w-full py-2 text-sm text-muted"
-            onClick={() => {
-              setStep("email");
-              setCode("");
-              setError(null);
-            }}
+            onClick={() => switchMode(m)}
+            className={`rounded-xl py-2 text-sm font-medium transition ${mode === m ? "bg-surface-3 text-text shadow" : "text-faint"}`}
           >
-            Use a different email
+            {m === "signin" ? "Sign in" : "Create account"}
           </button>
-        </form>
+        ))}
+      </div>
+
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div className="relative">
+          <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-faint">@</span>
+          <input
+            className="input pl-9"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="username"
+            required
+            maxLength={21}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="username"
+            aria-label="Username"
+          />
+        </div>
+        {mode === "signup" && username && !validUser && (
+          <p className="text-xs text-faint">3–20 characters: lowercase letters, numbers, dots or underscores.</p>
+        )}
+
+        {pinInput(pin, setPin, "6-digit PIN", mode === "signin" ? "current-password" : "new-password")}
+        {mode === "signup" && pinInput(pin2, setPin2, "Repeat PIN", "new-password")}
+        {mode === "signup" && pin2.length === 6 && pin !== pin2 && <p className="text-xs text-bad">PINs don&apos;t match.</p>}
+
+        <button className="btn-primary w-full py-4" disabled={busy || !ready}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+          {mode === "signin" ? "Sign in" : "Create account"}
+        </button>
+      </form>
+
+      {mode === "signup" ? (
+        <p className="mt-4 text-xs leading-relaxed text-faint">
+          Pick a PIN you don&apos;t use anywhere else, not your bank or phone PIN. It&apos;s stored scrambled, so nobody
+          can read it. There&apos;s no email, so if you forget it, ask whoever runs your Reelpick to reset it.
+        </p>
+      ) : (
+        <p className="mt-4 text-xs text-faint">Forgot your PIN? Ask whoever runs your Reelpick to reset it.</p>
       )}
 
       {error && <p className="mt-4 text-sm text-bad">{error}</p>}

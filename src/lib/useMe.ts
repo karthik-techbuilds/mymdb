@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { emailToUsername } from "@/lib/auth";
 
-export type Me = { id: string; display_name: string | null };
+export type Me = { id: string; display_name: string | null; username: string | null };
 
 export function useMe() {
   const [me, setMe] = useState<Me | null>(null);
@@ -18,7 +19,8 @@ export function useMe() {
       return;
     }
     const { data } = await supabase.from("profiles").select("id, display_name").eq("id", auth.user.id).single();
-    setMe(data ?? { id: auth.user.id, display_name: null });
+    const username = emailToUsername(auth.user.email);
+    setMe({ id: auth.user.id, display_name: data?.display_name ?? null, username });
     setLoading(false);
   }, []);
 

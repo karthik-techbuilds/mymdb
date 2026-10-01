@@ -18,14 +18,8 @@ Stack: Next.js 16 (App Router) installed as a PWA, Supabase (auth + Postgres + r
 ### 1. Supabase
 1. Create a project on your **personal** Supabase account. Pick the Mumbai region (`ap-south-1`).
 2. Open **SQL Editor** and run each file in [`supabase/migrations/`](supabase/migrations/) in order (`0001`, `0002`, `0003`, …).
-3. **Authentication → Email Templates.** Sign-in uses a 6-digit code, not a link. In both the **Magic Link** and **Confirm signup** templates, replace the link with the code:
-   ```html
-   <h2>Your Reelpick code</h2>
-   <p>Enter this code to sign in: <strong>{{ .Token }}</strong></p>
-   ```
-4. **Authentication → Emails → SMTP Settings.** You have to set up custom SMTP. Supabase's built-in mailer only sends to members of your Supabase team and only a few emails an hour, so your friends would never get their codes. Free options:
-   - Gmail with an [app password](https://myaccount.google.com/apppasswords): host `smtp.gmail.com`, port 465, about 500 emails a day.
-   - Brevo or Resend free tier (Resend needs a domain you own).
+3. **Authentication → Sign In / Providers → Email:** keep it enabled and turn **Confirm email OFF**. Sign-in is username + 6-digit PIN; behind the scenes each username is a placeholder email that never receives mail, so nothing is ever sent and no SMTP is needed.
+4. Turn **Allow anonymous sign-ins** off (the app doesn't use them).
 5. **Authentication → URL Configuration.** Set the Site URL to your deployed URL.
 6. **Project Settings → API Keys.** Copy the URL, the publishable key and the secret key.
 
@@ -33,10 +27,6 @@ Stack: Next.js 16 (App Router) installed as a PWA, Supabase (auth + Postgres + r
 Make a free account at [themoviedb.org](https://www.themoviedb.org/), then go to **Settings → API**, request an API key (choose "personal / non-commercial") and copy the **API Read Access Token**.
 
 ### 3. Run locally
-For testing before email (SMTP) is set up, `.env.local` can turn on either shortcut. Remove both before inviting real people.
-- `NEXT_PUBLIC_DEV_GUEST_LOGIN=true` skips sign-in: each browser becomes its own guest. Needs **Allow anonymous sign-ins** on in Supabase.
-- `NEXT_PUBLIC_DEV_PASSWORD_LOGIN=true` uses email + password instead of emailed codes. Needs **Confirm email** off.
-
 ```bash
 cp .env.example .env.local   # fill in the four values
 npm install
@@ -47,6 +37,12 @@ npm run dev                  # http://localhost:3000
 Import the repo into Vercel (or Netlify) on your personal account and add the same four environment variables. Then:
 - **iPhone:** open the site in Safari → Share → Add to Home Screen.
 - **Android:** Chrome → menu → Install app.
+
+## Forgot PIN
+There's no email, so PIN resets are done by whoever runs the app:
+```bash
+node --env-file=.env.local scripts/reset-pin.mjs <username> <new 6-digit PIN>
+```
 
 ## Notes
 - The secret key is used only in `/api/films`, to write the shared films cache. Everything else runs as the signed-in user under row-level security.

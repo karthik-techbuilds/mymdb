@@ -86,6 +86,7 @@ export default function MePage() {
         <div className="min-w-0 flex-1">
           <h1 className="display truncate text-[36px] leading-none">{me?.display_name ?? "My list"}</h1>
           <p className="mt-1.5 text-xs text-faint">
+            {me?.username && <span className="text-muted">@{me.username} · </span>}
             {counts.watched} watched · {loved} loved · {counts.watchlist} queued
           </p>
         </div>
