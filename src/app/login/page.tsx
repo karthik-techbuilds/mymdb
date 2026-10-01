@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -11,14 +11,20 @@ type Mode = "signin" | "signup";
 function LoginForm() {
   const router = useRouter();
   const next = useSearchParams().get("next");
-  // Arriving from an invite link usually means a new person.
-  const [mode, setMode] = useState<Mode>(next?.startsWith("/join/") ? "signup" : "signin");
+  const [mode, setMode] = useState<Mode>("signin");
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Arriving from an invite link usually means a new person. Decided after mount:
+  // the page is prerendered, so the first render sees no query string.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- depends on the real URL
+    if (next?.startsWith("/join/")) setMode("signup");
+  }, [next]);
 
   const user = normalizeUsername(username);
   const validUser = USERNAME_RE.test(user);
