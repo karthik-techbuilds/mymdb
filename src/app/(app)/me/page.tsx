@@ -14,9 +14,16 @@ import { FilmSheet } from "@/components/FilmSheet";
 import { NameForm } from "@/components/NameForm";
 import { PosterTile } from "@/components/PosterTile";
 
-type Entry = { tmdb_id: number; status: FilmStatus; reaction: -1 | 1 | null; films: Film };
+type Tab = "watching" | "watchlist" | "watched";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "watching", label: "Watching" },
+  { value: "watchlist", label: "To watch" },
+  { value: "watched", label: "Watched" },
+];
+
+type Entry = { title_id: string; status: FilmStatus; reaction: -1 | 1 | null; films: Film };
 type Feedback = {
-  tmdb_id: number;
+  title_id: string;
   user_id: string;
   reaction: -1 | 1 | null;
   profiles: { display_name: string | null } | null;
@@ -30,7 +37,7 @@ export default function MePage() {
   const library = useLibrary();
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
-  const [tab, setTab] = useState<"watchlist" | "watched">("watchlist");
+  const [tab, setTab] = useState<Tab | null>(null);
   const [open, setOpen] = useState<Entry | null>(null);
   const [editingName, setEditingName] = useState(false);
 
@@ -38,20 +45,20 @@ export default function MePage() {
     if (!me) return;
     const { data } = await supabase
       .from("user_films")
-      .select("tmdb_id, status, reaction, films(*)")
+      .select("title_id, status, reaction, films(*)")
       .eq("user_id", me.id)
       .neq("status", "dismissed")
       .order("updated_at", { ascending: false });
     setEntries((data as unknown as Entry[]) ?? []);
 
     // How your recommendations landed: group-mates who watched a film you recommended.
-    const { data: recs } = await supabase.from("recommendations").select("tmdb_id").eq("recommended_by", me.id);
-    const ids = [...new Set((recs ?? []).map((r) => r.tmdb_id as number))];
+    const { data: recs } = await supabase.from("recommendations").select("title_id").eq("recommended_by", me.id);
+    const ids = [...new Set((recs ?? []).map((r) => r.title_id as string))];
     if (!ids.length) return setFeedback([]);
     const { data: fb } = await supabase
       .from("user_films")
-      .select("tmdb_id, user_id, reaction, profiles(display_name), films(title)")
-      .in("tmdb_id", ids)
+      .select("title_id, user_id, reaction, profiles(display_name), films(title)")
+      .in("title_id", ids)
       .neq("user_id", me.id)
       .eq("status", "watched")
       .order("updated_at", { ascending: false })
@@ -71,12 +78,15 @@ export default function MePage() {
   }
 
   const counts = {
+    watching: (entries ?? []).filter((e) => e.status === "watching").length,
     watchlist: (entries ?? []).filter((e) => e.status === "watchlist").length,
     watched: (entries ?? []).filter((e) => e.status === "watched").length,
   };
-  const shown = (entries ?? []).filter((e) => e.status === tab);
+  // Open on what you're in the middle of, if anything.
+  const activeTab: Tab = tab ?? (counts.watching ? "watching" : "watchlist");
+  const shown = (entries ?? []).filter((e) => e.status === activeTab);
   const loved = (entries ?? []).filter((e) => e.reaction === 1).length;
-  const recsFor = (tmdbId: number) => library.films?.find((f) => f.film.tmdb_id === tmdbId)?.recs ?? [];
+  const recsFor = (titleId: string) => library.films?.find((f) => f.film.id === titleId)?.recs ?? [];
   const myState = (e: Entry): MyFilm => ({ status: e.status, reaction: e.reaction });
 
   return (
@@ -87,7 +97,7 @@ export default function MePage() {
           <h1 className="display truncate text-[36px] leading-none">{me?.display_name ?? "My list"}</h1>
           <p className="mt-1.5 text-xs text-faint">
             {me?.username && <span className="text-muted">@{me.username} · </span>}
-            {counts.watched} watched · {loved} loved · {counts.watchlist} queued
+            {counts.watching} watching · {counts.watchlist} to watch · {counts.watched} watched · {loved} loved
           </p>
         </div>
         <button className="rounded-full p-2 text-faint hover:text-text" onClick={() => setEditingName(!editingName)} aria-label="Edit name">
@@ -108,17 +118,19 @@ export default function MePage() {
       )}
 
       <Link href="/me/add" className="btn-ghost mt-6 w-full">
-        <Plus className="h-4 w-4" /> Add a film to my list
+        <Plus className="h-4 w-4" /> Add a film or series
       </Link>
 
-      <div className="mt-3 grid grid-cols-2 rounded-2xl border border-line bg-surface p-1">
-        {(["watchlist", "watched"] as const).map((t) => (
+      <div className="mt-3 grid grid-cols-3 rounded-2xl border border-line bg-surface p-1">
+        {TABS.map((t) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`rounded-xl py-2 text-sm font-medium transition ${tab === t ? "bg-surface-3 text-text shadow" : "text-faint"}`}
+            key={t.value}
+            onClick={() => setTab(t.value)}
+            className={`rounded-xl py-2 text-sm font-medium transition ${
+              activeTab === t.value ? "bg-surface-3 text-text shadow" : "text-faint"
+            }`}
           >
-            {t === "watchlist" ? "To watch" : "Watched"} <span className="text-faint">{counts[t]}</span>
+            {t.label} <span className="text-faint">{counts[t.value]}</span>
           </button>
         ))}
       </div>
@@ -132,13 +144,17 @@ export default function MePage() {
           </div>
         ) : shown.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-line p-8 text-center">
-            <p className="display text-2xl">{tab === "watchlist" ? "Nothing queued" : "Nothing watched yet"}</p>
-            <p className="mt-1 text-sm text-muted">
-              {tab === "watchlist"
-                ? "Add films you've been meaning to watch, or let the app choose for you."
-                : "Films you mark as seen show up here."}
+            <p className="display text-2xl">
+              {activeTab === "watching" ? "Nothing on the go" : activeTab === "watchlist" ? "Nothing queued" : "Nothing watched yet"}
             </p>
-            {tab === "watchlist" && (
+            <p className="mt-1 text-sm text-muted">
+              {activeTab === "watching"
+                ? "Start a film or series and it waits here until you finish it."
+                : activeTab === "watchlist"
+                  ? "Add films and series you've been meaning to watch, or let the app choose for you."
+                  : "Titles you mark as seen show up here."}
+            </p>
+            {activeTab !== "watched" && (
               <Link href="/" className="btn-primary mt-5">
                 <Dices className="h-4 w-4" /> Pick for me
               </Link>
@@ -147,8 +163,8 @@ export default function MePage() {
         ) : (
           <div className="grid animate-rise grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4">
             {shown.map((e) => (
-              <div key={e.tmdb_id} className="relative">
-                <PosterTile film={e.films} mine={tab === "watchlist" ? undefined : myState(e)} onOpen={() => setOpen(e)} />
+              <div key={e.title_id} className="relative">
+                <PosterTile film={e.films} mine={activeTab === "watched" ? myState(e) : undefined} onOpen={() => setOpen(e)} />
                 {e.reaction !== null && (
                   <span
                     className={`absolute top-1.5 left-1.5 rounded-full bg-black/70 p-1 backdrop-blur ${
@@ -169,7 +185,7 @@ export default function MePage() {
           <h2 className="display mb-4 text-[26px]">How your picks landed</h2>
           <ul className="card divide-y divide-line">
             {feedback.map((f) => (
-              <li key={`${f.tmdb_id}-${f.user_id}`} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <li key={`${f.title_id}-${f.user_id}`} className="flex items-center gap-3 px-4 py-3 text-sm">
                 <Avatar name={f.profiles?.display_name} seed={f.user_id} size={30} />
                 <p className="min-w-0 flex-1">
                   <span className="font-semibold">{f.profiles?.display_name ?? "Someone"}</span>
@@ -191,7 +207,7 @@ export default function MePage() {
       {open && me && (
         <FilmSheet
           film={open.films}
-          recs={recsFor(open.tmdb_id)}
+          recs={recsFor(open.title_id)}
           mine={myState(open)}
           meId={me.id}
           onClose={() => setOpen(null)}

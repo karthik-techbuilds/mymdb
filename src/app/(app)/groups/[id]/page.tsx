@@ -159,17 +159,17 @@ export default function GroupPage() {
           className="flex flex-col items-center rounded-3xl border border-dashed border-line p-8 text-center"
         >
           <Plus className="h-6 w-6 text-accent" />
-          <p className="display mt-3 text-2xl">Add the first film</p>
-          <p className="mt-1 text-sm text-muted">What&apos;s a film everyone here must watch?</p>
+          <p className="display mt-3 text-2xl">Add the first title</p>
+          <p className="mt-1 text-sm text-muted">What&apos;s a film or series everyone here must watch?</p>
         </Link>
       ) : (
         <div className="grid animate-rise grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4">
           {latest.map((f) => (
             <PosterTile
-              key={f.film.tmdb_id}
+              key={f.film.id}
               film={f.film}
               count={f.recs.length}
-              mine={mine.get(f.film.tmdb_id)}
+              mine={mine.get(f.film.id)}
               onOpen={() => setOpen(f)}
             />
           ))}
@@ -193,7 +193,7 @@ export default function GroupPage() {
         <FilmSheet
           film={open.film}
           recs={open.recs}
-          mine={mine.get(open.film.tmdb_id)}
+          mine={mine.get(open.film.id)}
           meId={me.id}
           onClose={() => setOpen(null)}
           onChanged={() => {

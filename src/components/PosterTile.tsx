@@ -1,4 +1,4 @@
-import { Bookmark, Check } from "lucide-react";
+import { Bookmark, Check, Play } from "lucide-react";
 import type { MyFilm } from "@/lib/filmStatus";
 import type { Film } from "@/lib/types";
 import { Poster } from "./Poster";
@@ -26,6 +26,16 @@ export function PosterTile({
             <Check className="h-3 w-3" strokeWidth={3} />
           </span>
         )}
+        {mine?.status === "watching" && (
+          <span className="absolute top-1.5 right-1.5 rounded-full bg-accent p-1 text-accent-ink" aria-label="Watching now">
+            <Play className="h-3 w-3" fill="currentColor" />
+          </span>
+        )}
+        {film.media_type === "tv" && (
+          <span className="absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1 py-px text-[9px] font-semibold tracking-wider text-accent backdrop-blur">
+            SERIES
+          </span>
+        )}
         {mine?.status === "watchlist" && (
           <span className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-accent backdrop-blur" aria-label="On your list">
             <Bookmark className="h-3 w-3" fill="currentColor" />
@@ -38,7 +48,10 @@ export function PosterTile({
         ) : null}
       </div>
       <p className="mt-1.5 line-clamp-1 text-[13px] leading-tight font-medium">{film.title}</p>
-      <p className="text-[11px] text-faint">{film.release_year ?? ""}</p>
+      <p className="text-[11px] text-faint">
+        {film.release_year ?? ""}
+        {film.media_type === "tv" && film.seasons ? ` · ${film.seasons} season${film.seasons === 1 ? "" : "s"}` : ""}
+      </p>
     </button>
   );
 }

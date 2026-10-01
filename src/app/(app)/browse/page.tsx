@@ -41,6 +41,7 @@ function Browse() {
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [q, setQ] = useState("");
   const [hideSeen, setHideSeen] = useState(false);
+  const [kind, setKind] = useState<"movie" | "tv" | null>(null);
   const [open, setOpen] = useState<LibraryFilm | null>(null);
 
   useEffect(() => {
@@ -62,12 +63,13 @@ function Browse() {
     const term = q.trim().toLowerCase();
     return (films ?? []).filter(
       (f) =>
-        (!hideSeen || mine.get(f.film.tmdb_id)?.status !== "watched") &&
+        (!hideSeen || mine.get(f.film.id)?.status !== "watched") &&
+        (!kind || f.film.media_type === kind) &&
         (!term ||
           f.film.title.toLowerCase().includes(term) ||
           f.film.original_title?.toLowerCase().includes(term)),
     );
-  }, [films, mine, q, hideSeen]);
+  }, [films, mine, q, hideSeen, kind]);
 
   const rows = useMemo(() => {
     if (view === "language") return shelves(visible, (f) => [languageName(f.film.original_language)]);
@@ -78,10 +80,10 @@ function Browse() {
 
   const tile = (f: LibraryFilm) => (
     <PosterTile
-      key={f.film.tmdb_id}
+      key={f.film.id}
       film={f.film}
       count={f.recs.length}
-      mine={mine.get(f.film.tmdb_id)}
+      mine={mine.get(f.film.id)}
       onOpen={() => setOpen(f)}
     />
   );
@@ -124,6 +126,11 @@ function Browse() {
             <span className="w-px shrink-0 bg-line" />
           </>
         )}
+        {(["movie", "tv"] as const).map((k) => (
+          <button key={k} className={kind === k ? "chip-on" : "chip"} onClick={() => setKind(kind === k ? null : k)}>
+            {k === "movie" ? "Films" : "Series"}
+          </button>
+        ))}
         <button className={hideSeen ? "chip-on" : "chip"} onClick={() => setHideSeen(!hideSeen)}>
           Hide seen
         </button>
@@ -134,14 +141,14 @@ function Browse() {
         {films && films.length === 0 && (
           <div className="card p-8 text-center">
             <p className="display text-2xl">Nothing here yet</p>
-            <p className="mt-2 text-sm text-muted">Recommend a film from one of your groups to start the library.</p>
+            <p className="mt-2 text-sm text-muted">Recommend a film or series in one of your groups to start the library.</p>
             <Link href="/groups" className="btn-primary mt-5">
               Go to groups
             </Link>
           </div>
         )}
         {films && films.length > 0 && visible.length === 0 && (
-          <p className="text-center text-sm text-muted">No films match.</p>
+          <p className="text-center text-sm text-muted">Nothing matches.</p>
         )}
         {view === "mood" && visible.length > 0 && rows.length === 0 && (
           <p className="text-center text-sm text-muted">
@@ -166,7 +173,7 @@ function Browse() {
         <FilmSheet
           film={open.film}
           recs={open.recs}
-          mine={mine.get(open.film.tmdb_id)}
+          mine={mine.get(open.film.id)}
           meId={me.id}
           onClose={() => setOpen(null)}
           onChanged={() => {

@@ -7,14 +7,14 @@ export type MyFilm = { status: FilmStatus; reaction: -1 | 1 | null };
 export async function setFilmStatus(
   supabase: SupabaseClient,
   userId: string,
-  tmdbId: number,
+  titleId: string,
   status: FilmStatus | null,
   reaction: -1 | 1 | null = null,
 ) {
   if (status === null) {
-    return supabase.from("user_films").delete().eq("user_id", userId).eq("tmdb_id", tmdbId);
+    return supabase.from("user_films").delete().eq("user_id", userId).eq("title_id", titleId);
   }
   return supabase
     .from("user_films")
-    .upsert({ user_id: userId, tmdb_id: tmdbId, status, reaction, updated_at: new Date().toISOString() });
+    .upsert({ user_id: userId, title_id: titleId, status, reaction, updated_at: new Date().toISOString() });
 }

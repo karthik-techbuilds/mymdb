@@ -24,7 +24,7 @@ export type LibraryFilm = { film: Film; recs: LibRec[]; latest: string };
 export function useLibrary(groupId?: string | null) {
   const supabase = useMemo(() => createClient(), []);
   const [films, setFilms] = useState<LibraryFilm[] | null>(null);
-  const [mine, setMine] = useState<Map<number, MyFilm>>(new Map());
+  const [mine, setMine] = useState<Map<string, MyFilm>>(new Map());
 
   const reload = useCallback(async () => {
     let q = supabase
@@ -32,20 +32,20 @@ export function useLibrary(groupId?: string | null) {
       .select("id, note, group_id, recommended_by, created_at, moods, profiles(display_name), groups(name), films(*)")
       .order("created_at", { ascending: false });
     if (groupId) q = q.eq("group_id", groupId);
-    const [recs, uf] = await Promise.all([q, supabase.from("user_films").select("tmdb_id, status, reaction")]);
+    const [recs, uf] = await Promise.all([q, supabase.from("user_films").select("title_id, status, reaction")]);
 
-    const byFilm = new Map<number, LibraryFilm>();
+    const byFilm = new Map<string, LibraryFilm>();
     for (const r of (recs.data ?? []) as unknown as (LibRec & { films: Film })[]) {
       const { films: film, ...rec } = r;
-      const entry = byFilm.get(film.tmdb_id) ?? { film, recs: [], latest: rec.created_at };
+      const entry = byFilm.get(film.id) ?? { film, recs: [], latest: rec.created_at };
       entry.recs.push(rec);
-      byFilm.set(film.tmdb_id, entry);
+      byFilm.set(film.id, entry);
     }
     setFilms([...byFilm.values()]);
     setMine(
       new Map(
         (uf.data ?? []).map((x) => [
-          x.tmdb_id as number,
+          x.title_id as string,
           { status: x.status as FilmStatus, reaction: x.reaction as -1 | 1 | null },
         ]),
       ),

@@ -7,14 +7,21 @@ export type ProvidersIn = {
   buy: Provider[];
 };
 
+export type MediaType = "movie" | "tv";
+
+// A film or a series. `id` is "movie:<tmdb id>" or "tv:<tmdb id>".
 export type Film = {
+  id: string;
+  media_type: MediaType;
   tmdb_id: number;
   title: string;
   original_title: string | null;
   release_year: number | null;
   original_language: string | null;
   genres: string[];
-  runtime: number | null;
+  runtime: number | null; // minutes; typical episode length for series
+  seasons: number | null;
+  episodes: number | null;
   poster_path: string | null;
   backdrop_path: string | null;
   tagline: string | null;
@@ -25,6 +32,8 @@ export type Film = {
 };
 
 export type SearchResult = {
+  id: string;
+  media_type: MediaType;
   tmdb_id: number;
   title: string;
   original_title: string;
@@ -35,4 +44,6 @@ export type SearchResult = {
 
 export type Group = { id: string; name: string; invite_code: string };
 
-export type FilmStatus = "watchlist" | "watched" | "dismissed";
+export type FilmStatus = "watchlist" | "watching" | "watched" | "dismissed";
+
+export const TITLE_ID_RE = /^(movie|tv):(\d+)$/;

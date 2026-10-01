@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Check, ThumbsDown, ThumbsUp, Trash2, X } from "lucide-react";
+import { Bookmark, Check, Play, ThumbsDown, ThumbsUp, Trash2, UserPlus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus, type MyFilm } from "@/lib/filmStatus";
 import type { LibRec } from "@/lib/useLibrary";
@@ -34,19 +34,20 @@ export function FilmSheet({
   const [film, setFilm] = useState(initialFilm);
   const [rating, setRating] = useState(false);
   const [recommending, setRecommending] = useState(false);
+  const [vouching, setVouching] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Refresh India availability (and backdrop) in the background if stale.
   useEffect(() => {
     let live = true;
-    fetch("/api/films", { method: "POST", body: JSON.stringify({ tmdbId: initialFilm.tmdb_id }) })
+    fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId: initialFilm.id }) })
       .then((r) => r.json())
       .then((d) => live && d.film && setFilm(d.film))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [initialFilm.tmdb_id]);
+  }, [initialFilm.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -69,7 +70,7 @@ export function FilmSheet({
 
   async function set(status: Parameters<typeof setFilmStatus>[3], reaction: -1 | 1 | null = null) {
     setBusy(true);
-    await setFilmStatus(supabase, meId, film.tmdb_id, status, reaction);
+    await setFilmStatus(supabase, meId, film.id, status, reaction);
     setBusy(false);
     setRating(false);
     // A fresh 👍 is the moment to share it.
@@ -78,6 +79,11 @@ export function FilmSheet({
   }
 
   const myRecs = recs.filter((r) => r.recommended_by === meId);
+  // Groups where someone recommended this and you haven't yet: you can add your vote.
+  const vouchGroups = [...new Set(recs.map((r) => r.group_id))].filter(
+    (g) => !myRecs.some((r) => r.group_id === g),
+  );
+  const prompting = recommending || vouching || rating;
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-modal aria-label={film.title}>
@@ -110,7 +116,9 @@ export function FilmSheet({
 
           {recs.length > 0 && (
             <div className="mt-6 border-t border-line pt-5">
-              <p className="eyebrow mb-3">Recommended by</p>
+              <p className="eyebrow mb-3">
+                Recommended by {recs.length > 1 ? `${recs.length} people` : ""}
+              </p>
               <RecNotes recs={recs} meId={meId} />
             </div>
           )}
@@ -121,7 +129,9 @@ export function FilmSheet({
 
           <div className="mt-6 space-y-2">
             {recommending ? (
-              <RecommendPrompt tmdbId={film.tmdb_id} meId={meId} onDone={onChanged} />
+              <RecommendPrompt titleId={film.id} meId={meId} onDone={onChanged} />
+            ) : vouching ? (
+              <RecommendPrompt titleId={film.id} meId={meId} vouchIn={vouchGroups} onDone={onChanged} />
             ) : rating ? (
               <Rate onRate={(r) => set("watched", r)} busy={busy} />
             ) : mine?.status === "watched" ? (
@@ -139,26 +149,49 @@ export function FilmSheet({
                   </button>
                 </div>
               </>
+            ) : mine?.status === "watching" ? (
+              <>
+                <p className="eyebrow mb-1 text-center text-accent/80">You&apos;re watching this</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button className="btn-primary" onClick={() => setRating(true)} disabled={busy}>
+                    <Check className="h-4 w-4" /> Finished it
+                  </button>
+                  <button className="btn-ghost" onClick={() => set("watchlist")} disabled={busy}>
+                    Back to my list
+                  </button>
+                </div>
+              </>
             ) : mine?.status === "watchlist" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button className="btn-primary" onClick={() => setRating(true)} disabled={busy}>
-                  <Check className="h-4 w-4" /> Watched it
+              <div className="grid grid-cols-3 gap-2 [&>button]:px-2 [&>button]:text-sm">
+                <button className="btn-primary" onClick={() => set("watching")} disabled={busy}>
+                  <Play className="h-4 w-4" /> Start
+                </button>
+                <button className="btn-ghost" onClick={() => setRating(true)} disabled={busy}>
+                  <Check className="h-4 w-4" /> Seen it
                 </button>
                 <button className="btn-ghost" onClick={() => set(null)} disabled={busy}>
-                  Remove from list
+                  Remove
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2 [&>button]:px-2 [&>button]:text-sm">
                 <button className="btn-primary" onClick={() => set("watchlist")} disabled={busy}>
-                  <Bookmark className="h-4 w-4" /> Add to my list
+                  <Bookmark className="h-4 w-4" /> My list
+                </button>
+                <button className="btn-ghost" onClick={() => set("watching")} disabled={busy}>
+                  <Play className="h-4 w-4" /> Watching
                 </button>
                 <button className="btn-ghost" onClick={() => setRating(true)} disabled={busy}>
-                  Seen it
+                  <Check className="h-4 w-4" /> Seen it
                 </button>
               </div>
             )}
-            {!recommending && myRecs.map((r) => (
+            {!prompting && vouchGroups.length > 0 && (
+              <button className="btn-ghost w-full border-accent/40 text-accent" onClick={() => setVouching(true)} disabled={busy}>
+                <UserPlus className="h-4 w-4" /> Vouch for it too
+              </button>
+            )}
+            {!prompting && myRecs.map((r) => (
               <button
                 key={r.id}
                 className="btn-quiet w-full"
@@ -173,7 +206,7 @@ export function FilmSheet({
               </button>
             ))}
           </div>
-          <p className="mt-6 text-center text-[10px] text-faint">Film data from TMDB</p>
+          <p className="mt-6 text-center text-[10px] text-faint">Data from TMDB</p>
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import { languageName } from "@/lib/format";
 import type { SearchResult } from "@/lib/types";
+import { SeriesTag } from "./FilmMeta";
 import { Poster } from "./Poster";
 
 // TMDB search box with results; calls onChoose with the tapped film.
@@ -41,7 +42,7 @@ export function FilmSearch({ onChoose }: { onChoose: (film: SearchResult) => voi
             setQ(e.target.value);
             if (e.target.value.trim().length < 2) setResults([]);
           }}
-          placeholder="Any film, any language"
+          placeholder="Any film or series, any language"
           enterKeyHint="search"
         />
         {searching && <Loader2 className="absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 animate-spin text-faint" />}
@@ -49,7 +50,7 @@ export function FilmSearch({ onChoose }: { onChoose: (film: SearchResult) => voi
       {error && <p className="mt-3 text-sm text-bad">{error}</p>}
       <ul className="mt-4 space-y-1">
         {results.map((r, i) => (
-          <li key={r.tmdb_id} className="animate-rise" style={{ animationDelay: `${i * 25}ms` }}>
+          <li key={r.id} className="animate-rise" style={{ animationDelay: `${i * 25}ms` }}>
             <button
               className="flex w-full items-center gap-3 rounded-2xl p-2 text-left transition hover:bg-surface active:bg-surface-2"
               onClick={() => onChoose(r)}
@@ -59,6 +60,7 @@ export function FilmSearch({ onChoose }: { onChoose: (film: SearchResult) => voi
                 <span className="block truncate font-medium">{r.title}</span>
                 {r.original_title !== r.title && <span className="block truncate text-sm text-faint">{r.original_title}</span>}
                 <span className="block text-xs text-faint">
+                  {r.media_type === "tv" && <SeriesTag className="mr-1.5" />}
                   {[r.release_year, languageName(r.original_language)].filter(Boolean).join("  ·  ")}
                 </span>
               </span>

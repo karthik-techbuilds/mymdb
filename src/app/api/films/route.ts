@@ -1,23 +1,25 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { DETAILS_VERSION, fetchFilm } from "@/lib/tmdb";
+import { DETAILS_VERSION, fetchTitle } from "@/lib/tmdb";
+import { TITLE_ID_RE, type MediaType } from "@/lib/types";
 
 // Streaming catalogues change; refresh India availability when older than this.
 const PROVIDERS_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 
-// Makes sure a film is in the shared cache with fresh India availability, and
-// returns it. Called before recommending a film and when a film is picked.
+// Makes sure a film or series is in the shared cache with fresh India availability,
+// and returns it. Called before recommending or listing a title and when one is picked.
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
 
-  const { tmdbId } = (await request.json().catch(() => ({}))) as { tmdbId?: unknown };
-  if (!Number.isInteger(tmdbId) || (tmdbId as number) <= 0) {
-    return NextResponse.json({ error: "tmdbId must be a positive integer" }, { status: 400 });
+  const { titleId } = (await request.json().catch(() => ({}))) as { titleId?: unknown };
+  const match = typeof titleId === "string" ? TITLE_ID_RE.exec(titleId) : null;
+  if (!match) {
+    return NextResponse.json({ error: 'titleId must look like "movie:123" or "tv:456"' }, { status: 400 });
   }
 
-  const { data: cached } = await supabase.from("films").select("*").eq("tmdb_id", tmdbId).maybeSingle();
+  const { data: cached } = await supabase.from("films").select("*").eq("id", titleId).maybeSingle();
   const fresh =
     cached?.providers_updated_at &&
     Date.now() - new Date(cached.providers_updated_at).getTime() < PROVIDERS_MAX_AGE_MS &&
@@ -25,7 +27,7 @@ export async function POST(request: NextRequest) {
   if (fresh) return NextResponse.json({ film: cached });
 
   try {
-    const film = { ...(await fetchFilm(tmdbId as number)), providers_updated_at: new Date().toISOString() };
+    const film = { ...(await fetchTitle(match[1] as MediaType, Number(match[2]))), providers_updated_at: new Date().toISOString() };
     const { data, error } = await createAdminClient().from("films").upsert(film).select().single();
     if (error) throw error;
     return NextResponse.json({ film: data });

@@ -83,7 +83,7 @@ export default function GroupsPage() {
                 <p className="display truncate text-2xl leading-tight">{g.name}</p>
                 <p className="mt-0.5 text-xs text-faint">
                   {g.group_members.length} {g.group_members.length === 1 ? "person" : "people"} ·{" "}
-                  {g.recommendations.length} {g.recommendations.length === 1 ? "film" : "films"}
+                  {g.recommendations.length} {g.recommendations.length === 1 ? "title" : "titles"}
                 </p>
                 <div className="mt-2 flex -space-x-1.5">
                   {g.group_members.slice(0, 6).map((m) => (

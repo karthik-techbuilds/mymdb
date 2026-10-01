@@ -7,15 +7,20 @@ import { MoodPicker } from "./MoodPicker";
 
 type G = { id: string; name: string };
 
-// "Loved it? Recommend it." Shown after a 👍; one tap shares the film with a group.
+// "Loved it? Recommend it." Shown after a 👍; one tap shares the title with a group.
+// As a "vouch", it adds you as another recommender in groups where someone
+// already recommended it: each extra recommender is a vote and makes it more
+// likely to be picked.
 export function RecommendPrompt({
-  tmdbId,
+  titleId,
   meId,
   onDone,
+  vouchIn,
 }: {
-  tmdbId: number;
+  titleId: string;
   meId: string;
   onDone: (recommended: boolean) => void;
+  vouchIn?: string[]; // group ids to limit to; set when vouching
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [groups, setGroups] = useState<G[] | null>(null);
@@ -29,14 +34,15 @@ export function RecommendPrompt({
     (async () => {
       const [g, mine] = await Promise.all([
         supabase.from("groups").select("id, name").order("name"),
-        supabase.from("recommendations").select("group_id").eq("tmdb_id", tmdbId).eq("recommended_by", meId),
+        supabase.from("recommendations").select("group_id").eq("title_id", titleId).eq("recommended_by", meId),
       ]);
       const already = new Set((mine.data ?? []).map((r) => r.group_id as string));
-      const open = (g.data ?? []).filter((x) => !already.has(x.id));
+      const open = (g.data ?? []).filter((x) => !already.has(x.id) && (!vouchIn || vouchIn.includes(x.id)));
       setGroups(open);
       if (open.length === 1) setChosen([open[0].id]);
     })();
-  }, [meId, supabase, tmdbId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- vouchIn is a fresh array each render
+  }, [meId, supabase, titleId]);
 
   // Nowhere left to recommend it (no groups, or already recommended everywhere).
   const skipped = useRef(false);
@@ -51,10 +57,20 @@ export function RecommendPrompt({
     setBusy(true);
     setError(null);
     const { error } = await supabase.from("recommendations").insert(
-      chosen.map((group_id) => ({ group_id, tmdb_id: tmdbId, recommended_by: meId, note: note.trim() || null, moods })),
+      chosen.map((group_id) => ({ group_id, title_id: titleId, recommended_by: meId, note: note.trim() || null, moods })),
     );
+    if (error) {
+      setBusy(false);
+      return setError(error.message);
+    }
+    // Recommending means you've seen it; keep any status you already set.
+    await supabase
+      .from("user_films")
+      .upsert(
+        { user_id: meId, title_id: titleId, status: "watched", updated_at: new Date().toISOString() },
+        { onConflict: "user_id,title_id", ignoreDuplicates: true },
+      );
     setBusy(false);
-    if (error) return setError(error.message);
     onDone(true);
   }
 
@@ -63,10 +79,21 @@ export function RecommendPrompt({
   return (
     <div className="animate-rise space-y-4">
       <div className="text-center">
-        <p className="display text-[28px] leading-tight">
-          Loved it? <span className="text-accent italic">Recommend it.</span>
-        </p>
-        <p className="mt-1 text-sm text-muted">Your friends will see it, with your note.</p>
+        {vouchIn ? (
+          <>
+            <p className="display text-[28px] leading-tight">
+              Vouch for it <span className="text-accent italic">too.</span>
+            </p>
+            <p className="mt-1 text-sm text-muted">Add your name. Titles more people vouch for get picked more often.</p>
+          </>
+        ) : (
+          <>
+            <p className="display text-[28px] leading-tight">
+              Loved it? <span className="text-accent italic">Recommend it.</span>
+            </p>
+            <p className="mt-1 text-sm text-muted">Your friends will see it, with your note.</p>
+          </>
+        )}
       </div>
       {groups.length > 1 && (
         <div className="flex flex-wrap justify-center gap-2">
@@ -89,7 +116,7 @@ export function RecommendPrompt({
         maxLength={280}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Why should they watch it? (optional)"
+        placeholder={vouchIn ? "Add your own note (optional)" : "Why should they watch it? (optional)"}
       />
       <MoodPicker value={moods} onChange={setMoods} />
       <div className="grid grid-cols-2 gap-2">
@@ -97,7 +124,7 @@ export function RecommendPrompt({
           Not now
         </button>
         <button className="btn-primary" onClick={send} disabled={busy || chosen.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Recommend
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {vouchIn ? "Vouch" : "Recommend"}
         </button>
       </div>
       {error && <p className="text-sm text-bad">{error}</p>}

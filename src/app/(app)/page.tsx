@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Dices, Eye, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { Dices, Eye, Play, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { useMe } from "@/lib/useMe";
@@ -25,10 +25,24 @@ const REROLLS = 1;
 // Long enough to feel like a draw, short enough not to annoy.
 const SHUFFLE_MS = 1100;
 
+const KINDS = [
+  { label: "Films or series", value: null },
+  { label: "Films", value: "movie" },
+  { label: "Series", value: "tv" },
+] as const;
+
+// Film length (minutes); doesn't limit series.
 const RUNTIMES = [
   { label: "Any length", value: null },
   { label: "Under 2h", value: 120 },
   { label: "Under 2½h", value: 150 },
+] as const;
+
+// Series size; doesn't limit films.
+const SEASONS = [
+  { label: "Any size", value: null },
+  { label: "1 season", value: 1 },
+  { label: "Up to 3 seasons", value: 3 },
 ] as const;
 
 const SOURCES = [
@@ -39,9 +53,9 @@ const SOURCES = [
 type Source = (typeof SOURCES)[number]["value"];
 const SOURCE_KEY = "reelpick.pick-source";
 
-type PoolFilm = Pick<Film, "original_language" | "genres" | "poster_path"> | null;
-type Pool = { tmdb_id: number; moods: string[]; films: PoolFilm };
-type ListPool = { tmdb_id: number; films: PoolFilm };
+type PoolFilm = Pick<Film, "media_type" | "original_language" | "genres" | "poster_path"> | null;
+type Pool = { title_id: string; moods: string[]; films: PoolFilm };
+type ListPool = { title_id: string; films: PoolFilm };
 type Rec = {
   note: string | null;
   moods: string[];
@@ -65,7 +79,9 @@ export default function PickPage() {
   const [listPool, setListPool] = useState<ListPool[]>([]);
 
   const [group, setGroup] = useState<string | null>(null);
+  const [kind, setKind] = useState<"movie" | "tv" | null>(null);
   const [maxRuntime, setMaxRuntime] = useState<number | null>(null);
+  const [maxSeasons, setMaxSeasons] = useState<number | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
   const [genre, setGenre] = useState<string | null>(null);
   const [mood, setMood] = useState<string | null>(null);
@@ -73,7 +89,7 @@ export default function PickPage() {
   const [showFilters, setShowFilters] = useState(false);
 
   const [pick, setPick] = useState<Choice | null>(null);
-  const [seen, setSeen] = useState<number[]>([]); // re-rolled this round
+  const [seen, setSeen] = useState<string[]>([]); // re-rolled this round
   const [rerollsLeft, setRerollsLeft] = useState(REROLLS);
   const [state, setState] = useState<"idle" | "picking" | "empty" | "chosen" | "rate" | "recommend">("idle");
   const [shuffle, setShuffle] = useState<string | null>(null);
@@ -85,10 +101,10 @@ export default function PickPage() {
     (async () => {
       const [g, p, l] = await Promise.all([
         supabase.from("groups").select("id, name").order("name"),
-        supabase.from("recommendations").select("tmdb_id, moods, films(original_language, genres, poster_path)"),
+        supabase.from("recommendations").select("title_id, moods, films(media_type, original_language, genres, poster_path)"),
         supabase
           .from("user_films")
-          .select("tmdb_id, films(original_language, genres, poster_path)")
+          .select("title_id, films(media_type, original_language, genres, poster_path)")
           .eq("user_id", me.id)
           .eq("status", "watchlist"),
       ]);
@@ -137,7 +153,7 @@ export default function PickPage() {
     return { languages: sort(lang), genres: sort(gen), moods: sort(md), posters: [...posters], size: rows.length };
   }, [pool, listPool, source]);
 
-  const activeFilters = [group, maxRuntime, language, genre, mood].filter((v) => v !== null).length;
+  const activeFilters = [group, kind, maxRuntime, maxSeasons, language, genre, mood].filter((v) => v !== null).length;
 
   function startShuffle() {
     if (!posters.length) return;
@@ -152,7 +168,7 @@ export default function PickPage() {
     setShuffle(null);
   }
 
-  async function draw(exclude: number[]) {
+  async function draw(exclude: string[]) {
     setState("picking");
     setError(null);
     setPick(null);
@@ -160,33 +176,35 @@ export default function PickPage() {
     startShuffle();
     const minDelay = new Promise((r) => setTimeout(r, SHUFFLE_MS));
 
-    const { data: tmdbId, error } = await supabase.rpc("pick_film", {
+    const { data: titleId, error } = await supabase.rpc("pick_film", {
       p_source: source,
       p_group: source === "list" ? null : group,
-      p_max_runtime: maxRuntime,
+      p_kind: kind,
+      p_max_runtime: kind === "tv" ? null : maxRuntime,
+      p_max_seasons: kind === "movie" ? null : maxSeasons,
       p_language: language,
       p_genre: genre,
       p_mood: mood,
       p_exclude: exclude,
     });
-    if (error || !tmdbId) {
+    if (error || !titleId) {
       await minDelay;
       stopShuffle();
       if (error) setError(error.message);
       return setState(error ? "idle" : "empty");
     }
     const [filmRes, recs] = await Promise.all([
-      fetch("/api/films", { method: "POST", body: JSON.stringify({ tmdbId }) }).then((r) => r.json()),
+      fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId }) }).then((r) => r.json()),
       supabase
         .from("recommendations")
         .select("note, moods, recommended_by, profiles(display_name), groups(name)")
-        .eq("tmdb_id", tmdbId)
+        .eq("title_id", titleId)
         .order("created_at"),
       minDelay,
     ]);
     stopShuffle();
     if (!filmRes.film) {
-      setError(filmRes.error ?? "Could not load the film");
+      setError(filmRes.error ?? "Could not load this title");
       return setState("idle");
     }
     setPick({ film: filmRes.film, recs: (recs.data as unknown as Rec[]) ?? [] });
@@ -213,6 +231,8 @@ export default function PickPage() {
     setLanguage(null);
     setGenre(null);
     setMood(null);
+    setKind(null);
+    setMaxSeasons(null);
     newRound();
   }
 
@@ -232,7 +252,7 @@ export default function PickPage() {
 
   function reroll() {
     if (!pick || rerollsLeft <= 0) return;
-    const next = [...seen, pick.film.tmdb_id];
+    const next = [...seen, pick.film.id];
     setSeen(next);
     setRerollsLeft((n) => n - 1);
     void draw(next);
@@ -240,9 +260,9 @@ export default function PickPage() {
 
   async function mark(status: FilmStatus, reaction: -1 | 1 | null = null) {
     if (!pick || !me) return;
-    const { error } = await setFilmStatus(supabase, me.id, pick.film.tmdb_id, status, reaction);
+    const { error } = await setFilmStatus(supabase, me.id, pick.film.id, status, reaction);
     if (error) return setError(error.message);
-    if (status === "watchlist") return setState("chosen");
+    if (status === "watching") return setState("chosen");
     if (status === "watched" && reaction === 1) return setState("recommend");
     // Seen it / not for me: those never come back, so draw again without spending a re-roll.
     void draw(seen);
@@ -257,7 +277,7 @@ export default function PickPage() {
       <section className="animate-rise pt-16">
         <p className="eyebrow">Welcome to Reelpick</p>
         <h1 className="display mt-2 text-[44px] leading-[1.02]">What should friends call you?</h1>
-        <p className="mt-3 mb-8 text-muted">Your name appears next to the films you recommend.</p>
+        <p className="mt-3 mb-8 text-muted">Your name appears next to what you recommend.</p>
         <NameForm userId={me.id} onSaved={reload} />
       </section>
     );
@@ -289,7 +309,9 @@ export default function PickPage() {
   const filterSummary = [
     source !== "both" && SOURCES.find((x) => x.value === source)?.label,
     source !== "list" && group && groups?.find((g) => g.id === group)?.name,
-    maxRuntime && RUNTIMES.find((r) => r.value === maxRuntime)?.label,
+    kind && KINDS.find((k) => k.value === kind)?.label,
+    kind !== "tv" && maxRuntime && RUNTIMES.find((r) => r.value === maxRuntime)?.label,
+    kind !== "movie" && maxSeasons && SEASONS.find((x) => x.value === maxSeasons)?.label,
     language && languageName(language),
     genre,
     mood && moodLabel(mood),
@@ -340,13 +362,27 @@ export default function PickPage() {
                 />
               </FilterRow>
             )}
-            <FilterRow label="Time">
-              <Chips
-                options={RUNTIMES.map((r) => ({ label: r.label, value: r.value }))}
-                value={maxRuntime}
-                onChange={filter(setMaxRuntime)}
-              />
+            <FilterRow label="What">
+              <Chips options={KINDS.map((k) => ({ label: k.label, value: k.value }))} value={kind} onChange={filter(setKind)} />
             </FilterRow>
+            {kind !== "tv" && (
+              <FilterRow label={kind ? "Length" : "Film length"}>
+                <Chips
+                  options={RUNTIMES.map((r) => ({ label: r.label, value: r.value }))}
+                  value={maxRuntime}
+                  onChange={filter(setMaxRuntime)}
+                />
+              </FilterRow>
+            )}
+            {kind !== "movie" && (
+              <FilterRow label={kind ? "Seasons" : "Series size"}>
+                <Chips
+                  options={SEASONS.map((x) => ({ label: x.label, value: x.value }))}
+                  value={maxSeasons}
+                  onChange={filter(setMaxSeasons)}
+                />
+              </FilterRow>
+            )}
             {languages.length > 1 && (
               <FilterRow label="Language">
                 <Chips
@@ -393,7 +429,7 @@ export default function PickPage() {
             {state === "picking" ? "Picking…" : "Pick for me"}
           </button>
           <p className="mt-3 text-center text-xs text-faint">
-            {size} {size === 1 ? "film" : "films"} to pick from · one re-roll per pick
+            {size} {size === 1 ? "title" : "titles"} to pick from · one re-roll per pick
           </p>
         </div>
       )}
@@ -457,8 +493,10 @@ export default function PickPage() {
           <div className="relative p-5">
             {state === "chosen" ? (
               <div className="animate-rise text-center">
-                <p className="display text-3xl">Enjoy the film 🍿</p>
-                <p className="mt-1 text-sm text-muted">It&apos;s on your list. Rate it there once you&apos;ve watched it.</p>
+                <p className="display text-3xl">Enjoy 🍿</p>
+                <p className="mt-1 text-sm text-muted">
+                  It&apos;s under Watching now in My list. Mark it finished there and rate it.
+                </p>
                 <button className="btn-ghost mt-4" onClick={newRound}>
                   Done
                 </button>
@@ -466,11 +504,11 @@ export default function PickPage() {
             ) : state === "rate" ? (
               <Rate onRate={(r) => mark("watched", r)} />
             ) : state === "recommend" && me ? (
-              <RecommendPrompt tmdbId={pick.film.tmdb_id} meId={me.id} onDone={() => void draw(seen)} />
+              <RecommendPrompt titleId={pick.film.id} meId={me.id} onDone={() => void draw(seen)} />
             ) : (
               <div className="space-y-2">
-                <button className="btn-primary w-full py-4" onClick={() => mark("watchlist")} disabled={state === "picking"}>
-                  <Bookmark className="h-4 w-4" /> I&apos;ll watch this
+                <button className="btn-primary w-full py-4" onClick={() => mark("watching")} disabled={state === "picking"}>
+                  <Play className="h-4 w-4" fill="currentColor" /> I&apos;ll watch this
                 </button>
                 <div className="grid grid-cols-3 gap-2 [&>button]:gap-1.5 [&>button]:px-1 [&>button]:text-[13px] [&>button]:whitespace-nowrap">
                   <button className="btn-ghost" onClick={() => setState("rate")} disabled={state === "picking"}>

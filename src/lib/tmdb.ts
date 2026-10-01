@@ -1,8 +1,8 @@
 import "server-only";
-import type { Film, Provider, ProvidersIn, SearchResult } from "./types";
+import type { Film, MediaType, Provider, ProvidersIn, SearchResult } from "./types";
 
 // Bump when fetchFilm starts storing something new; older cached rows refetch once.
-export const DETAILS_VERSION = 1;
+export const DETAILS_VERSION = 2;
 
 const API = "https://api.themoviedb.org/3";
 
@@ -29,32 +29,47 @@ async function tmdb<T>(path: string, params: Record<string, string> = {}): Promi
   }
 }
 
-type RawMovie = {
+// Search results and details come back with film fields (title, release_date)
+// or series fields (name, first_air_date); normalise to one shape.
+type RawTitle = {
   id: number;
-  title: string;
-  original_title: string;
+  media_type?: string;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
   release_date?: string;
+  first_air_date?: string;
   original_language: string;
   poster_path: string | null;
 };
 
 const year = (date?: string) => (date ? Number(date.slice(0, 4)) || null : null);
+const titleOf = (m: RawTitle) => m.title ?? m.name ?? "";
+const originalOf = (m: RawTitle) => m.original_title ?? m.original_name ?? titleOf(m);
+const yearOf = (m: RawTitle) => year(m.release_date ?? m.first_air_date);
 
-export async function searchMovies(query: string): Promise<SearchResult[]> {
-  const data = await tmdb<{ results: RawMovie[] }>("/search/movie", {
+// Films and series together, most relevant first (TMDB's own order).
+export async function searchTitles(query: string): Promise<SearchResult[]> {
+  const data = await tmdb<{ results: RawTitle[] }>("/search/multi", {
     query,
     include_adult: "false",
     language: "en-US",
     page: "1",
   });
-  return data.results.slice(0, 12).map((m) => ({
-    tmdb_id: m.id,
-    title: m.title,
-    original_title: m.original_title,
-    release_year: year(m.release_date),
-    original_language: m.original_language,
-    poster_path: m.poster_path,
-  }));
+  return data.results
+    .filter((m): m is RawTitle & { media_type: MediaType } => m.media_type === "movie" || m.media_type === "tv")
+    .slice(0, 14)
+    .map((m) => ({
+      id: `${m.media_type}:${m.id}`,
+      media_type: m.media_type,
+      tmdb_id: m.id,
+      title: titleOf(m),
+      original_title: originalOf(m),
+      release_year: yearOf(m),
+      original_language: m.original_language,
+      poster_path: m.poster_path,
+    }));
 }
 
 type RawProvider = { provider_name: string; logo_path: string | null };
@@ -84,21 +99,28 @@ function pickTrailer(videos: RawVideo[] = []) {
   return yt.filter((v) => v.type === "Trailer" || v.type === "Teaser").sort((a, b) => rank(a) - rank(b))[0]?.key ?? null;
 }
 
-// Full film record plus where it is available in India right now.
-export async function fetchFilm(
+type RawDetails = RawTitle & {
+  genres: { name: string }[];
+  overview: string;
+  backdrop_path: string | null;
+  tagline: string;
+  runtime?: number | null; // films
+  episode_run_time?: number[]; // series
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  "watch/providers"?: { results?: Record<string, RawRegion> };
+  videos?: { results?: RawVideo[] };
+};
+
+// Full record for a film or series plus where it is available in India right now.
+export async function fetchTitle(
+  mediaType: MediaType,
   tmdbId: number,
 ): Promise<Omit<Film, "providers_updated_at"> & { details_version: number }> {
-  const m = await tmdb<
-    RawMovie & {
-      genres: { name: string }[];
-      runtime: number | null;
-      overview: string;
-      backdrop_path: string | null;
-      tagline: string;
-      "watch/providers"?: { results?: Record<string, RawRegion> };
-      videos?: { results?: RawVideo[] };
-    }
-  >(`/movie/${tmdbId}`, { language: "en-US", append_to_response: "watch/providers,videos" });
+  const m = await tmdb<RawDetails>(`/${mediaType}/${tmdbId}`, {
+    language: "en-US",
+    append_to_response: "watch/providers,videos",
+  });
 
   const india = m["watch/providers"]?.results?.IN;
   const providers: ProvidersIn = {
@@ -107,15 +129,20 @@ export async function fetchFilm(
     rent: toProviders(india?.rent),
     buy: toProviders(india?.buy),
   };
+  const series = mediaType === "tv";
 
   return {
+    id: `${mediaType}:${m.id}`,
+    media_type: mediaType,
     tmdb_id: m.id,
-    title: m.title,
-    original_title: m.original_title,
-    release_year: year(m.release_date),
+    title: titleOf(m),
+    original_title: originalOf(m),
+    release_year: yearOf(m),
     original_language: m.original_language,
     genres: m.genres.map((g) => g.name),
-    runtime: m.runtime || null,
+    runtime: (series ? m.episode_run_time?.[0] : m.runtime) || null,
+    seasons: series ? (m.number_of_seasons ?? null) : null,
+    episodes: series ? (m.number_of_episodes ?? null) : null,
     poster_path: m.poster_path,
     backdrop_path: m.backdrop_path,
     tagline: m.tagline || null,

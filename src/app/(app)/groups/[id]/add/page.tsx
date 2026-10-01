@@ -22,6 +22,7 @@ export default function AddPage() {
   const [chosen, setChosen] = useState<SearchResult | null>(null);
   const [note, setNote] = useState("");
   const [moods, setMoods] = useState<string[]>([]);
+  const [already, setAlready] = useState<{ recommended_by: string; profiles: { display_name: string | null } | null }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +35,18 @@ export default function AddPage() {
       .then(({ data }) => setGroupName(data?.name ?? ""));
   }, [id, supabase]);
 
+  // Someone may have recommended it here already; adding yours counts as a vote.
+  useEffect(() => {
+    if (!chosen) return;
+    supabase
+      .from("recommendations")
+      .select("recommended_by, profiles(display_name)")
+      .eq("group_id", id)
+      .eq("title_id", chosen.id)
+      .then(({ data }) => setAlready((data as unknown as typeof already) ?? []));
+  }, [chosen, id, supabase]);
+  const mineAlready = already.some((r) => r.recommended_by === me?.id);
+
   async function recommend(e: React.FormEvent) {
     e.preventDefault();
     if (!chosen || !me) return;
@@ -41,29 +54,29 @@ export default function AddPage() {
     setError(null);
     const film = await fetch("/api/films", {
       method: "POST",
-      body: JSON.stringify({ tmdbId: chosen.tmdb_id }),
+      body: JSON.stringify({ titleId: chosen.id }),
     }).then((r) => r.json());
     if (!film.film) {
       setBusy(false);
-      return setError(film.error ?? "Could not load this film");
+      return setError(film.error ?? "Could not load this title");
     }
     const { error } = await supabase.from("recommendations").insert({
       group_id: id,
-      tmdb_id: chosen.tmdb_id,
+      title_id: chosen.id,
       recommended_by: me.id,
       note: note.trim() || null,
       moods,
     });
     if (error) {
       setBusy(false);
-      return setError(error.code === "23505" ? "You've already recommended this film in this group." : error.message);
+      return setError(error.code === "23505" ? "You've already recommended this in this group." : error.message);
     }
     // You recommended it, so you've seen it: keep it out of your own picks.
     await supabase
       .from("user_films")
       .upsert(
-        { user_id: me.id, tmdb_id: chosen.tmdb_id, status: "watched", updated_at: new Date().toISOString() },
-        { onConflict: "user_id,tmdb_id", ignoreDuplicates: true },
+        { user_id: me.id, title_id: chosen.id, status: "watched", updated_at: new Date().toISOString() },
+        { onConflict: "user_id,title_id", ignoreDuplicates: true },
       );
     router.replace(`/groups/${id}`);
   }
@@ -80,7 +93,7 @@ export default function AddPage() {
             Why should they <span className="text-accent italic">watch it?</span>
           </>
         ) : (
-          "Which film?"
+          "Which film or series?"
         )}
       </h1>
 
@@ -98,6 +111,13 @@ export default function AddPage() {
               Change
             </button>
           </div>
+          {already.length > 0 && (
+            <p className="rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-accent">
+              {mineAlready
+                ? "You've already recommended this here."
+                : `Already recommended here by ${already.map((r) => r.profiles?.display_name ?? "someone").join(", ")}. Yours adds a vote, so it gets picked more often.`}
+            </p>
+          )}
           <div>
             <textarea
               id="note"
@@ -114,9 +134,9 @@ export default function AddPage() {
             </p>
           </div>
           <MoodPicker value={moods} onChange={setMoods} />
-          <button className="btn-primary w-full py-4" disabled={busy}>
+          <button className="btn-primary w-full py-4" disabled={busy || mineAlready}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            {busy ? "Adding…" : "Recommend"}
+            {busy ? "Adding…" : already.length > 0 && !mineAlready ? "Add my vote" : "Recommend"}
           </button>
         </form>
       ) : (

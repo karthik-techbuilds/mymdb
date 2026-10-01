@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Bookmark, Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Bookmark, Check, Loader2, Play } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { languageName } from "@/lib/format";
@@ -14,7 +14,7 @@ import { Rate } from "@/components/FilmSheet";
 import { Poster } from "@/components/Poster";
 import { RecommendPrompt } from "@/components/RecommendPrompt";
 
-// Add any film to your own list, no group needed: something to watch, or something you've seen.
+// Add any film or series to your own list, no group needed: to watch, watching now, or seen.
 export default function AddToListPage() {
   const router = useRouter();
   const { me } = useMe();
@@ -26,22 +26,24 @@ export default function AddToListPage() {
   const [added, setAdded] = useState<string | null>(null);
 
   // The film has to be in the shared cache before it can go on a list.
-  async function save(status: "watchlist" | "watched", reaction: -1 | 1 | null = null) {
+  async function save(status: "watchlist" | "watching" | "watched", reaction: -1 | 1 | null = null) {
     if (!chosen || !me) return;
     setBusy(true);
     setError(null);
-    const film = await fetch("/api/films", { method: "POST", body: JSON.stringify({ tmdbId: chosen.tmdb_id }) }).then((r) =>
+    const film = await fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId: chosen.id }) }).then((r) =>
       r.json(),
     );
     if (!film.film) {
       setBusy(false);
-      return setError(film.error ?? "Could not load this film");
+      return setError(film.error ?? "Could not load this title");
     }
-    const { error } = await setFilmStatus(supabase, me.id, chosen.tmdb_id, status, reaction);
+    const { error } = await setFilmStatus(supabase, me.id, chosen.id, status, reaction);
     setBusy(false);
     if (error) return setError(error.message);
     if (status === "watched" && reaction === 1) return setStep("recommend");
-    finish(status === "watchlist" ? "Added to your list" : "Marked as watched");
+    finish(
+      status === "watchlist" ? "Added to your list" : status === "watching" ? "Added to Watching now" : "Marked as watched",
+    );
   }
 
   // Stay on the page so adding several films in a row is quick.
@@ -60,10 +62,10 @@ export default function AddToListPage() {
       <h1 className="display mt-1 text-[40px] leading-[1.02]">
         {chosen ? (
           <>
-            Seen it <span className="text-accent italic">yet?</span>
+            Where are you <span className="text-accent italic">with it?</span>
           </>
         ) : (
-          "Add a film"
+          "Add a title"
         )}
       </h1>
 
@@ -98,6 +100,9 @@ export default function AddToListPage() {
               <button className="btn-primary py-4" onClick={() => save("watchlist")} disabled={busy}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bookmark className="h-4 w-4" />} I want to watch it
               </button>
+              <button className="btn-ghost" onClick={() => save("watching")} disabled={busy}>
+                <Play className="h-4 w-4" /> I&apos;m watching it now
+              </button>
               <button className="btn-ghost" onClick={() => setStep("rate")} disabled={busy}>
                 <Check className="h-4 w-4" /> I&apos;ve already seen it
               </button>
@@ -106,7 +111,7 @@ export default function AddToListPage() {
           {step === "rate" && <Rate onRate={(r) => save("watched", r)} busy={busy} />}
           {step === "recommend" && me && (
             <RecommendPrompt
-              tmdbId={chosen.tmdb_id}
+              titleId={chosen.id}
               meId={me.id}
               onDone={(shared) => finish(shared ? "Watched and recommended" : "Marked as watched")}
             />
