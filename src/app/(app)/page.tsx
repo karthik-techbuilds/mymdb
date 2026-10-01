@@ -55,7 +55,14 @@ const SOURCE_KEY = "reelpick.pick-source";
 
 type PoolFilm = Pick<Film, "media_type" | "original_language" | "genres" | "poster_path"> | null;
 type Pool = { title_id: string; moods: string[]; films: PoolFilm };
-type ListPool = { title_id: string; films: PoolFilm };
+type ListPool = { title_id: string; status: "watchlist" | "watched"; reaction: -1 | 1 | null; films: PoolFilm };
+
+const REWATCH = [
+  { label: "New only", value: "no" },
+  { label: "Include rewatches", value: "also" },
+  { label: "Rewatch only", value: "only" },
+] as const;
+type Rewatch = (typeof REWATCH)[number]["value"];
 type Rec = {
   note: string | null;
   moods: string[];
@@ -63,7 +70,7 @@ type Rec = {
   profiles: { display_name: string | null } | null;
   groups: { name: string } | null;
 };
-type Choice = { film: Film; recs: Rec[] };
+type Choice = { film: Film; recs: Rec[]; mine: { status: FilmStatus; reaction: -1 | 1 | null } | null };
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -86,6 +93,7 @@ export default function PickPage() {
   const [genre, setGenre] = useState<string | null>(null);
   const [mood, setMood] = useState<string | null>(null);
   const [source, setSource] = useState<Source>("both");
+  const [rewatch, setRewatch] = useState<Rewatch>("no");
   const [showFilters, setShowFilters] = useState(false);
 
   const [pick, setPick] = useState<Choice | null>(null);
@@ -104,9 +112,9 @@ export default function PickPage() {
         supabase.from("recommendations").select("title_id, moods, films(media_type, original_language, genres, poster_path)"),
         supabase
           .from("user_films")
-          .select("title_id, films(media_type, original_language, genres, poster_path)")
+          .select("title_id, status, reaction, films(media_type, original_language, genres, poster_path)")
           .eq("user_id", me.id)
-          .eq("status", "watchlist"),
+          .in("status", ["watchlist", "watched"]),
       ]);
       setGroups(g.data ?? []);
       // No groups yet: your own list is the only place to pick from.
@@ -138,9 +146,12 @@ export default function PickPage() {
     const gen = new Map<string, number>();
     const md = new Map<string, number>();
     const posters = new Set<string>();
+    const toWatch = listPool.filter((l) => l.status === "watchlist");
+    const rewatchable = listPool.filter((l) => l.status === "watched" && l.reaction !== -1);
     const rows: { films: PoolFilm; moods: string[] }[] = [
-      ...(source !== "list" ? pool : []),
-      ...(source !== "groups" ? listPool.map((l) => ({ ...l, moods: [] })) : []),
+      ...(rewatch !== "only" && source !== "list" ? pool : []),
+      ...(rewatch !== "only" && source !== "groups" ? toWatch.map((l) => ({ ...l, moods: [] })) : []),
+      ...(rewatch !== "no" ? rewatchable.map((l) => ({ ...l, moods: [] })) : []),
     ];
     const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
     for (const r of rows) {
@@ -151,7 +162,7 @@ export default function PickPage() {
     }
     const sort = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
     return { languages: sort(lang), genres: sort(gen), moods: sort(md), posters: [...posters], size: rows.length };
-  }, [pool, listPool, source]);
+  }, [pool, listPool, source, rewatch]);
 
   const activeFilters = [group, kind, maxRuntime, maxSeasons, language, genre, mood].filter((v) => v !== null).length;
 
@@ -186,6 +197,7 @@ export default function PickPage() {
       p_genre: genre,
       p_mood: mood,
       p_exclude: exclude,
+      p_rewatch: rewatch,
     });
     if (error || !titleId) {
       await minDelay;
@@ -193,13 +205,14 @@ export default function PickPage() {
       if (error) setError(error.message);
       return setState(error ? "idle" : "empty");
     }
-    const [filmRes, recs] = await Promise.all([
+    const [filmRes, recs, mineRes] = await Promise.all([
       fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId }) }).then((r) => r.json()),
       supabase
         .from("recommendations")
         .select("note, moods, recommended_by, profiles(display_name), groups(name)")
         .eq("title_id", titleId)
         .order("created_at"),
+      supabase.from("user_films").select("status, reaction").eq("user_id", me!.id).eq("title_id", titleId).maybeSingle(),
       minDelay,
     ]);
     stopShuffle();
@@ -207,7 +220,11 @@ export default function PickPage() {
       setError(filmRes.error ?? "Could not load this title");
       return setState("idle");
     }
-    setPick({ film: filmRes.film, recs: (recs.data as unknown as Rec[]) ?? [] });
+    setPick({
+      film: filmRes.film,
+      recs: (recs.data as unknown as Rec[]) ?? [],
+      mine: (mineRes.data as Choice["mine"]) ?? null,
+    });
     setState("idle");
   }
 
@@ -231,6 +248,7 @@ export default function PickPage() {
     setLanguage(null);
     setGenre(null);
     setMood(null);
+    setRewatch("no");
     setKind(null);
     setMaxSeasons(null);
     newRound();
@@ -306,8 +324,11 @@ export default function PickPage() {
     );
   }
 
+  const isRewatch = pick?.mine?.status === "watched";
+
   const filterSummary = [
-    source !== "both" && SOURCES.find((x) => x.value === source)?.label,
+    rewatch !== "no" && REWATCH.find((x) => x.value === rewatch)?.label,
+    rewatch !== "only" && source !== "both" && SOURCES.find((x) => x.value === source)?.label,
     source !== "list" && group && groups?.find((g) => g.id === group)?.name,
     kind && KINDS.find((k) => k.value === kind)?.label,
     kind !== "tv" && maxRuntime && RUNTIMES.find((r) => r.value === maxRuntime)?.label,
@@ -344,7 +365,14 @@ export default function PickPage() {
         </div>
         {showFilters && (
           <div className="card mt-3 animate-rise space-y-4 p-4">
-            {groups && groups.length > 0 && (
+            <FilterRow label="Rewatches">
+              <Chips
+                options={REWATCH.map((x) => ({ label: x.label, value: x.value }))}
+                value={rewatch}
+                onChange={filter(setRewatch)}
+              />
+            </FilterRow>
+            {rewatch !== "only" && groups && groups.length > 0 && (
               <FilterRow label="Pick from">
                 <Chips
                   options={SOURCES.map((x) => ({ label: x.label, value: x.value }))}
@@ -353,7 +381,7 @@ export default function PickPage() {
                 />
               </FilterRow>
             )}
-            {source !== "list" && groups && groups.length > 1 && (
+            {rewatch !== "only" && source !== "list" && groups && groups.length > 1 && (
               <FilterRow label="Which group">
                 <Chips
                   options={[{ label: "All groups", value: null }, ...groups.map((g) => ({ label: g.name, value: g.id }))]}
@@ -458,7 +486,9 @@ export default function PickPage() {
         <article className="card relative mt-8 animate-reveal overflow-hidden">
           <Backdrop film={pick.film} className="h-52" />
           <div className="relative px-5 pt-24">
-            <p className="eyebrow mb-3 text-accent/80">Tonight&apos;s pick</p>
+            <p className="eyebrow mb-3 text-accent/80">
+              {isRewatch ? "Tonight's rewatch" : "Tonight's pick"}
+            </p>
             <div className="flex items-end gap-4">
               <Poster path={pick.film.poster_path} title={pick.film.title} className="w-28 shrink-0" />
               <div className="min-w-0 pb-1">
@@ -473,10 +503,15 @@ export default function PickPage() {
           </div>
 
           <div className="relative mx-5 mt-5 border-t border-line pt-5">
+            {isRewatch && (
+              <p className={`text-sm ${pick.recs.length ? "mb-4" : ""} text-accent`}>
+                {pick.mine?.reaction === 1 ? "Rewatch · you loved this one." : "Rewatch · you've seen this one."}
+              </p>
+            )}
             {pick.recs.length > 0 ? (
               <RecNotes recs={pick.recs} meId={me?.id} />
             ) : (
-              <p className="text-sm text-muted">From your list. You added this one yourself.</p>
+              !isRewatch && <p className="text-sm text-muted">From your list. You added this one yourself.</p>
             )}
           </div>
 
@@ -507,20 +542,31 @@ export default function PickPage() {
               <RecommendPrompt titleId={pick.film.id} meId={me.id} onDone={() => void draw(seen)} />
             ) : (
               <div className="space-y-2">
-                <button className="btn-primary w-full py-4" onClick={() => mark("watching")} disabled={state === "picking"}>
+                <button
+                  className="btn-primary w-full py-4"
+                  // A rewatch keeps your earlier rating until you rate it again.
+                  onClick={() => mark("watching", isRewatch ? (pick.mine?.reaction ?? null) : null)}
+                  disabled={state === "picking"}
+                >
                   <Play className="h-4 w-4" fill="currentColor" /> I&apos;ll watch this
                 </button>
-                <div className="grid grid-cols-3 gap-2 [&>button]:gap-1.5 [&>button]:px-1 [&>button]:text-[13px] [&>button]:whitespace-nowrap">
-                  <button className="btn-ghost" onClick={() => setState("rate")} disabled={state === "picking"}>
-                    <Eye className="h-4 w-4" /> Seen it
+                {isRewatch ? (
+                  <button className="btn-ghost w-full" onClick={reroll} disabled={rerollsLeft <= 0 || state === "picking"}>
+                    <RotateCcw className="h-4 w-4" /> {rerollsLeft > 0 ? "Re-roll" : "Re-roll used"}
                   </button>
-                  <button className="btn-ghost" onClick={() => mark("dismissed")} disabled={state === "picking"}>
-                    <X className="h-4 w-4" /> Not for me
-                  </button>
-                  <button className="btn-ghost" onClick={reroll} disabled={rerollsLeft <= 0 || state === "picking"}>
-                    <RotateCcw className="h-4 w-4" /> {rerollsLeft > 0 ? "Re-roll" : "Used"}
-                  </button>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 [&>button]:gap-1.5 [&>button]:px-1 [&>button]:text-[13px] [&>button]:whitespace-nowrap">
+                    <button className="btn-ghost" onClick={() => setState("rate")} disabled={state === "picking"}>
+                      <Eye className="h-4 w-4" /> Seen it
+                    </button>
+                    <button className="btn-ghost" onClick={() => mark("dismissed")} disabled={state === "picking"}>
+                      <X className="h-4 w-4" /> Not for me
+                    </button>
+                    <button className="btn-ghost" onClick={reroll} disabled={rerollsLeft <= 0 || state === "picking"}>
+                      <RotateCcw className="h-4 w-4" /> {rerollsLeft > 0 ? "Re-roll" : "Used"}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
