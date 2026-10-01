@@ -97,7 +97,14 @@ export default function MePage() {
           <h1 className="display truncate text-[36px] leading-none">{me?.display_name ?? "My list"}</h1>
           <p className="mt-1.5 text-xs text-faint">
             {me?.username && <span className="text-muted">@{me.username} · </span>}
-            {counts.watching} watching · {counts.watchlist} to watch · {counts.watched} watched · {loved} loved
+            {[
+              counts.watching && `${counts.watching} watching`,
+              counts.watchlist && `${counts.watchlist} to watch`,
+              counts.watched && `${counts.watched} watched`,
+              loved && `${loved} loved`,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "Nothing here yet"}
           </p>
         </div>
         <button className="rounded-full p-2 text-faint hover:text-text" onClick={() => setEditingName(!editingName)} aria-label="Edit name">
