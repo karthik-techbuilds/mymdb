@@ -91,7 +91,7 @@ function LoginForm() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
       <h1 className="display animate-rise text-[64px] leading-none">
-        Reel<span className="text-accent italic">pick</span>
+        <span className="text-accent italic">My</span>MDb
       </h1>
       <p className="display mt-3 animate-rise text-2xl text-muted">Film picks from your people, one at a time.</p>
 
@@ -142,10 +142,10 @@ function LoginForm() {
       {mode === "signup" ? (
         <p className="mt-4 text-xs leading-relaxed text-faint">
           Pick a PIN you don&apos;t use anywhere else, not your bank or phone PIN. It&apos;s stored scrambled, so nobody
-          can read it. There&apos;s no email, so if you forget it, ask whoever runs your Reelpick to reset it.
+          can read it. There&apos;s no email, so if you forget it, ask whoever runs your MyMDb to reset it.
         </p>
       ) : (
-        <p className="mt-4 text-xs text-faint">Forgot your PIN? Ask whoever runs your Reelpick to reset it.</p>
+        <p className="mt-4 text-xs text-faint">Forgot your PIN? Ask whoever runs your MyMDb to reset it.</p>
       )}
 
       {error && <p className="mt-4 text-sm text-bad">{error}</p>}

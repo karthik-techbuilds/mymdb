@@ -1,4 +1,4 @@
--- Reelpick: private groups that share film recommendations.
+-- MyMDb (formerly Reelpick): private groups that share film recommendations.
 --
 -- Privacy model: a person sees a group, its members and its recommendations
 -- only while they belong to it. Films are a shared TMDB cache, readable by any

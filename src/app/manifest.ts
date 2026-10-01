@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Reelpick",
-    short_name: "Reelpick",
+    name: "MyMDb",
+    short_name: "MyMDb",
     description: "Film picks from your people, one at a time.",
     start_url: "/",
     display: "standalone",

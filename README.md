@@ -1,4 +1,4 @@
-# Reelpick
+# MyMDb
 
 Film recommendations from your own people, and a "pick for me" button that ends the scrolling.
 

@@ -4,7 +4,7 @@
 // which Supabase stores as a bcrypt hash.
 export const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
 export const PIN_RE = /^\d{6}$/;
-const DOMAIN = "users.reelpick.app";
+const DOMAIN = "users.mymdb.app";
 
 export const normalizeUsername = (raw: string) => raw.trim().toLowerCase().replace(/^@/, "");
 export const usernameToEmail = (username: string) => `${normalizeUsername(username)}@${DOMAIN}`;

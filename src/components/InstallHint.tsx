@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Share, X } from "lucide-react";
 
-const KEY = "reelpick.install-hint-dismissed";
+const KEY = "mymdb.install-hint-dismissed";
 
 // iPhone Safari never offers to install a web app; tell people how.
 export function InstallHint() {
@@ -29,7 +29,7 @@ export function InstallHint() {
         <Share className="h-4 w-4" />
       </span>
       <p className="flex-1 text-muted">
-        Install Reelpick: tap <strong className="text-text">Share</strong> in Safari, then{" "}
+        Install MyMDb: tap <strong className="text-text">Share</strong> in Safari, then{" "}
         <strong className="text-text">Add to Home Screen</strong>.
       </p>
       <button

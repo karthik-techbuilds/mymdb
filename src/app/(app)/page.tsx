@@ -51,7 +51,7 @@ const SOURCES = [
   { label: "My list only", value: "list" },
 ] as const;
 type Source = (typeof SOURCES)[number]["value"];
-const SOURCE_KEY = "reelpick.pick-source";
+const SOURCE_KEY = "mymdb.pick-source";
 
 type PoolFilm = Pick<Film, "media_type" | "original_language" | "genres" | "poster_path"> | null;
 type Pool = { title_id: string; moods: string[]; films: PoolFilm };
@@ -293,7 +293,7 @@ export default function PickPage() {
   if (me && !me.display_name) {
     return (
       <section className="animate-rise pt-16">
-        <p className="eyebrow">Welcome to Reelpick</p>
+        <p className="eyebrow">Welcome to MyMDb</p>
         <h1 className="display mt-2 text-[44px] leading-[1.02]">What should friends call you?</h1>
         <p className="mt-3 mb-8 text-muted">Your name appears next to what you recommend.</p>
         <NameForm userId={me.id} onSaved={reload} />
@@ -307,7 +307,7 @@ export default function PickPage() {
         <InstallHint />
         <p className="eyebrow">Hi {me?.display_name}</p>
         <h1 className="display mt-2 text-[44px] leading-[1.02]">
-          Give Reelpick something <span className="text-accent italic">to pick from.</span>
+          Give MyMDb something <span className="text-accent italic">to pick from.</span>
         </h1>
         <p className="mt-4 text-muted">
           Add films you&apos;ve been meaning to watch, or join a group to get your friends&apos; must-watch films.

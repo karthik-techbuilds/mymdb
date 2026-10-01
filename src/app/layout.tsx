@@ -15,9 +15,9 @@ const instrumentSerif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Reelpick",
+  title: "MyMDb",
   description: "Film picks from your people, one at a time.",
-  appleWebApp: { capable: true, title: "Reelpick", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "MyMDb", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {

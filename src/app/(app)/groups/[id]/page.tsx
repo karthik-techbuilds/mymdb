@@ -56,10 +56,10 @@ export default function GroupPage() {
   }, [films]);
 
   async function share() {
-    const text = `Join "${group!.name}" on Reelpick and share your must-watch films`;
+    const text = `Join "${group!.name}" on MyMDb and share your must-watch films`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Reelpick", text, url: inviteUrl });
+        await navigator.share({ title: "MyMDb", text, url: inviteUrl });
         return;
       } catch {
         // cancelled; fall through to copy

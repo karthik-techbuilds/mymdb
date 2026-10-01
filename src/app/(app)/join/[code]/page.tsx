@@ -52,7 +52,7 @@ export default function JoinPage() {
       <p className="mt-3 text-sm text-faint">
         {preview.member_count} {preview.member_count === 1 ? "member" : "members"}
       </p>
-      <p className="mx-auto mt-6 max-w-xs text-muted">Share must-watch films and series with this group, and let Reelpick pick your next one.</p>
+      <p className="mx-auto mt-6 max-w-xs text-muted">Share must-watch films and series with this group, and let MyMDb pick your next one.</p>
       <button className="btn-primary mt-10 w-full py-4" onClick={join} disabled={busy}>
         {busy ? "Joining…" : "Join group"}
       </button>

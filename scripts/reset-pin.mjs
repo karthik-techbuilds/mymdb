@@ -9,7 +9,7 @@ if (!/^[a-z0-9_.]{3,20}$/.test(username ?? "") || !/^\d{6}$/.test(pin ?? "")) {
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY;
 const headers = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-const email = `${username}@users.reelpick.app`;
+const email = `${username}@users.mymdb.app`;
 
 // Find the user by their placeholder email (fine for a friends-sized user list).
 let user;
