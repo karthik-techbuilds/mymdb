@@ -8,7 +8,7 @@
   --line: #2c2824;
   --text: #f4efe6;
   --muted: #a0978a;
-  --faint: #6f675d;
+  --faint: #8a8175;
   --accent: #f2b544;
   --accent-2: #e8873a;
   --accent-ink: #1d1404;
@@ -99,7 +99,7 @@ body {
   @apply btn px-3 py-2 text-sm font-medium text-muted hover:text-text;
 }
 @utility input {
-  @apply w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-base text-text transition placeholder:text-faint focus:border-accent/70 focus:ring-4 focus:ring-accent/10 focus:outline-none;
+  @apply w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-base text-text transition placeholder:text-muted/80 focus:border-accent/70 focus:ring-4 focus:ring-accent/10 focus:outline-none;
 }
 @utility card {
   @apply rounded-3xl border border-line bg-surface/80 backdrop-blur;
