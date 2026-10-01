@@ -19,12 +19,17 @@ export type LibRec = {
 // One film with every recommendation of it you can see.
 export type LibraryFilm = { film: Film; recs: LibRec[]; latest: string };
 
+// A title on your own list (anything you've marked, except "not for me").
+export type ListEntry = MyFilm & { film: Film; updated_at: string };
+
 // Every film recommended in your groups (RLS limits it to groups you're in),
-// optionally narrowed to one group, plus your own watch state for each.
+// optionally narrowed to one group, plus your own watch state for each and
+// your own list.
 export function useLibrary(groupId?: string | null) {
   const supabase = useMemo(() => createClient(), []);
   const [films, setFilms] = useState<LibraryFilm[] | null>(null);
   const [mine, setMine] = useState<Map<string, MyFilm>>(new Map());
+  const [list, setList] = useState<ListEntry[] | null>(null);
 
   const reload = useCallback(async () => {
     let q = supabase
@@ -32,7 +37,16 @@ export function useLibrary(groupId?: string | null) {
       .select("id, note, group_id, recommended_by, created_at, moods, profiles(display_name), groups(name), films(*)")
       .order("created_at", { ascending: false });
     if (groupId) q = q.eq("group_id", groupId);
-    const [recs, uf] = await Promise.all([q, supabase.from("user_films").select("title_id, status, reaction")]);
+    const { data: auth } = await supabase.auth.getUser();
+    // Group-mates' rows are readable too (for "how your picks landed"), so filter to yours.
+    const [recs, uf] = await Promise.all([
+      q,
+      supabase
+        .from("user_films")
+        .select("title_id, status, reaction, updated_at, films(*)")
+        .eq("user_id", auth.user?.id ?? "")
+        .order("updated_at", { ascending: false }),
+    ]);
 
     const byFilm = new Map<string, LibraryFilm>();
     for (const r of (recs.data ?? []) as unknown as (LibRec & { films: Film })[]) {
@@ -41,14 +55,14 @@ export function useLibrary(groupId?: string | null) {
       entry.recs.push(rec);
       byFilm.set(film.id, entry);
     }
+    type Row = { title_id: string; status: FilmStatus; reaction: -1 | 1 | null; updated_at: string; films: Film };
+    const rows = (uf.data ?? []) as unknown as Row[];
     setFilms([...byFilm.values()]);
-    setMine(
-      new Map(
-        (uf.data ?? []).map((x) => [
-          x.title_id as string,
-          { status: x.status as FilmStatus, reaction: x.reaction as -1 | 1 | null },
-        ]),
-      ),
+    setMine(new Map(rows.map((x) => [x.title_id, { status: x.status, reaction: x.reaction }])));
+    setList(
+      rows
+        .filter((x) => x.status !== "dismissed" && x.films)
+        .map((x) => ({ status: x.status, reaction: x.reaction, updated_at: x.updated_at, film: x.films })),
     );
   }, [groupId, supabase]);
 
@@ -57,5 +71,5 @@ export function useLibrary(groupId?: string | null) {
     void reload();
   }, [reload]);
 
-  return { films, mine, reload };
+  return { films, mine, list, reload };
 }

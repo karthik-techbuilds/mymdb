@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { setFilmStatus, type MyFilm } from "@/lib/filmStatus";
 import { languageName } from "@/lib/format";
 import { moodLabel } from "@/lib/moods";
 import { useLibrary, type LibraryFilm } from "@/lib/useLibrary";
@@ -14,6 +15,13 @@ import { PosterTile } from "@/components/PosterTile";
 import { Shelf } from "@/components/Shelf";
 
 type View = "language" | "genre" | "mood" | "recent";
+type Source = "all" | "groups" | "list";
+const SOURCES: { value: Source; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "groups", label: "From groups" },
+  { value: "list", label: "My list" },
+];
+
 const VIEWS: { value: View; label: string }[] = [
   { value: "language", label: "Languages" },
   { value: "genre", label: "Genres" },
@@ -34,15 +42,29 @@ function Browse() {
   const params = useSearchParams();
   const groupId = params.get("group");
   const view = (params.get("view") as View) ?? "language";
+  const source = (params.get("source") as Source) ?? "all";
 
   const { me } = useMe();
   const supabase = useMemo(() => createClient(), []);
-  const { films, mine, reload } = useLibrary(groupId);
+  const { films, mine: saved, list, reload } = useLibrary(groupId);
   const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
   const [q, setQ] = useState("");
   const [hideSeen, setHideSeen] = useState(false);
   const [kind, setKind] = useState<"movie" | "tv" | null>(null);
   const [open, setOpen] = useState<LibraryFilm | null>(null);
+  // "Mark what you've seen": ticks apply instantly and save in the background.
+  const [marking, setMarking] = useState(false);
+  const [ticks, setTicks] = useState<Map<string, MyFilm | undefined>>(new Map());
+  const before = useRef(new Map<string, MyFilm | undefined>());
+  const mine = useMemo(() => {
+    if (!ticks.size) return saved;
+    const m = new Map(saved);
+    for (const [id, v] of ticks) {
+      if (v) m.set(id, v);
+      else m.delete(id);
+    }
+    return m;
+  }, [saved, ticks]);
 
   useEffect(() => {
     supabase
@@ -59,17 +81,31 @@ function Browse() {
     router.replace(`${pathname}?${next}`, { scroll: false });
   }
 
+  // Group recommendations plus your own list, as one library.
+  const all = useMemo(() => {
+    if (films === null || list === null) return null;
+    const seen = new Set(films.map((f) => f.film.id));
+    // A group view shows only that group's titles.
+    const own = groupId
+      ? []
+      : list.filter((e) => !seen.has(e.film.id)).map((e) => ({ film: e.film, recs: [], latest: e.updated_at }));
+    return [...films, ...own] as LibraryFilm[];
+  }, [films, list, groupId]);
+
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return (films ?? []).filter(
+    const onList = new Set((list ?? []).map((e) => e.film.id));
+    return (all ?? []).filter(
       (f) =>
+        (source !== "groups" || f.recs.length > 0) &&
+        (source !== "list" || onList.has(f.film.id)) &&
         (!hideSeen || mine.get(f.film.id)?.status !== "watched") &&
         (!kind || f.film.media_type === kind) &&
         (!term ||
           f.film.title.toLowerCase().includes(term) ||
           f.film.original_title?.toLowerCase().includes(term)),
     );
-  }, [films, mine, q, hideSeen, kind]);
+  }, [all, list, source, mine, q, hideSeen, kind]);
 
   const rows = useMemo(() => {
     if (view === "language") return shelves(visible, (f) => [languageName(f.film.original_language)]);
@@ -78,19 +114,44 @@ function Browse() {
     return [];
   }, [visible, view]);
 
+  async function toggleSeen(id: string) {
+    if (!me) return;
+    if (!before.current.has(id)) before.current.set(id, saved.get(id));
+    const was = before.current.get(id);
+    // Unticking puts back what it was before you started ticking (or clears it if it was already "seen").
+    const next: MyFilm | undefined =
+      mine.get(id)?.status === "watched"
+        ? was?.status === "watched"
+          ? undefined
+          : was
+        : { status: "watched", reaction: null };
+    setTicks((t) => new Map(t).set(id, next));
+    const { error } = await setFilmStatus(supabase, me.id, id, next?.status ?? null, next?.reaction ?? null);
+    if (error) alert(`Couldn't save that: ${error.message}`);
+  }
+
+  function stopMarking() {
+    setMarking(false);
+    before.current.clear();
+    void reload().then(() => setTicks(new Map()));
+  }
+
   const tile = (f: LibraryFilm) => (
     <PosterTile
       key={f.film.id}
       film={f.film}
       count={f.recs.length}
       mine={mine.get(f.film.id)}
-      onOpen={() => setOpen(f)}
+      marking={marking}
+      onOpen={() => (marking ? void toggleSeen(f.film.id) : setOpen(f))}
     />
   );
+  const unseen = visible.filter((f) => mine.get(f.film.id)?.status !== "watched").length;
+  const ticked = [...ticks.values()].filter((v) => v?.status === "watched").length;
 
   return (
     <section>
-      <p className="eyebrow">Your groups&apos; library</p>
+      <p className="eyebrow">Your groups and your list</p>
       <h1 className="display mt-1 text-[40px] leading-none">Browse</h1>
 
       <div className="relative mt-5">
@@ -113,7 +174,21 @@ function Browse() {
       </div>
 
       <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
-        {groups.length > 1 && (
+        {!groupId && (
+          <>
+            {SOURCES.map((s) => (
+              <button
+                key={s.value}
+                className={source === s.value ? "chip-on" : "chip"}
+                onClick={() => setParam("source", s.value === "all" ? null : s.value)}
+              >
+                {s.label}
+              </button>
+            ))}
+            <span className="w-px shrink-0 bg-line" />
+          </>
+        )}
+        {groups.length > 1 && source !== "list" && (
           <>
             <button className={!groupId ? "chip-on" : "chip"} onClick={() => setParam("group", null)}>
               All groups
@@ -136,18 +211,50 @@ function Browse() {
         </button>
       </div>
 
+      {all && all.length > 0 && !marking && unseen > 0 && (
+        <div className="mt-5 flex items-center gap-3 rounded-[18px] border border-accent/35 bg-accent/8 px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Seen some of these already?</p>
+            <p className="mt-0.5 text-xs text-muted">Tick them so picks only suggest new ones.</p>
+          </div>
+          <button
+            className="min-h-10 shrink-0 rounded-xl bg-accent px-3.5 text-[13px] font-semibold text-accent-ink"
+            onClick={() => setMarking(true)}
+          >
+            Mark seen
+          </button>
+        </div>
+      )}
+      {marking && (
+        <div className="sticky top-[max(0.75rem,env(safe-area-inset-top))] z-20 mt-5 flex items-center gap-3 rounded-[18px] bg-accent px-4 py-3 text-accent-ink shadow-lg">
+          <p className="min-w-0 flex-1 text-sm font-semibold">
+            Tap posters you&apos;ve seen{ticked ? ` · ${ticked} ticked` : ""}
+          </p>
+          <button className="min-h-10 shrink-0 rounded-xl bg-accent-ink px-3.5 text-[13px] font-semibold text-accent" onClick={stopMarking}>
+            Done
+          </button>
+        </div>
+      )}
+
       <div className="mt-8 space-y-8">
-        {films === null && <ShelfSkeleton />}
-        {films && films.length === 0 && (
+        {all === null && <ShelfSkeleton />}
+        {all && all.length === 0 && (
           <div className="card p-8 text-center">
             <p className="display text-2xl">Nothing here yet</p>
-            <p className="mt-2 text-sm text-muted">Recommend a film or series in one of your groups to start the library.</p>
-            <Link href="/groups" className="btn-primary mt-5">
-              Go to groups
-            </Link>
+            <p className="mt-2 text-sm text-muted">
+              Recommend something in one of your groups, or add titles to your own list.
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <Link href="/groups" className="btn-primary">
+                Go to groups
+              </Link>
+              <Link href="/search" className="btn-ghost">
+                Find a title
+              </Link>
+            </div>
           </div>
         )}
-        {films && films.length > 0 && visible.length === 0 && (
+        {all && all.length > 0 && visible.length === 0 && (
           <p className="text-center text-sm text-muted">Nothing matches.</p>
         )}
         {view === "mood" && visible.length > 0 && rows.length === 0 && (

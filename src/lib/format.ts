@@ -32,3 +32,17 @@ export function formatRuntime(mins: number | null | undefined) {
   const m = mins % 60;
   return h ? `${h}h ${m}m` : `${m}m`;
 }
+
+// "2 hours ago", "Yesterday", "3 days ago", "12 Aug".
+export function timeAgo(iso: string, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  if (days < 14) return "Last week";
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}

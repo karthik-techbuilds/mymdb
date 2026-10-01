@@ -22,6 +22,7 @@ export function FilmSheet({
   meId,
   onClose,
   onChanged,
+  start,
 }: {
   film: Film;
   recs: LibRec[];
@@ -29,11 +30,13 @@ export function FilmSheet({
   meId: string;
   onClose: () => void;
   onChanged: () => void;
+  // Open straight on "Did you like it?" or the recommend form.
+  start?: "rate" | "recommend";
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [film, setFilm] = useState(initialFilm);
-  const [rating, setRating] = useState(false);
-  const [recommending, setRecommending] = useState(false);
+  const [rating, setRating] = useState(start === "rate");
+  const [recommending, setRecommending] = useState(start === "recommend");
   const [vouching, setVouching] = useState(false);
   const [busy, setBusy] = useState(false);
 

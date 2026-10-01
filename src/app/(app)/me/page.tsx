@@ -162,7 +162,7 @@ export default function MePage() {
                   : "Titles you mark as seen show up here."}
             </p>
             {activeTab !== "watched" && (
-              <Link href="/" className="btn-primary mt-5">
+              <Link href="/pick" className="btn-primary mt-5">
                 <Dices className="h-4 w-4" /> Pick for me
               </Link>
             )}

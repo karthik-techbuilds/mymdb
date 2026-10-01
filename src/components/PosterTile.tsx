@@ -9,24 +9,43 @@ export function PosterTile({
   count,
   mine,
   onOpen,
+  marking = false,
   className = "",
 }: {
   film: Film;
   count?: number;
   mine?: MyFilm;
   onOpen: () => void;
+  // "Mark what you've seen" mode: every poster becomes a tick box.
+  marking?: boolean;
   className?: string;
 }) {
+  const seen = mine?.status === "watched";
   return (
-    <button onClick={onOpen} className={`group block text-left ${className}`}>
-      <div className="relative transition duration-200 group-active:scale-[0.97]">
+    <button
+      onClick={onOpen}
+      aria-pressed={marking ? seen : undefined}
+      className={`group block text-left ${className}`}
+    >
+      <div className={`relative transition duration-200 group-active:scale-[0.97] ${marking && seen ? "opacity-55" : ""}`}>
         <Poster path={film.poster_path} title={film.title} />
-        {mine?.status === "watched" && (
+        {marking && !seen && (
+          <span
+            className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full border-[1.5px] border-white/70 bg-black/55"
+            aria-hidden
+          />
+        )}
+        {seen && marking && (
+          <span className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-good text-bg" aria-hidden>
+            <Check className="h-3.5 w-3.5" strokeWidth={3} />
+          </span>
+        )}
+        {seen && !marking && (
           <span className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-good backdrop-blur" aria-label="Seen">
             <Check className="h-3 w-3" strokeWidth={3} />
           </span>
         )}
-        {mine?.status === "watching" && (
+        {!marking && mine?.status === "watching" && (
           <span className="absolute top-1.5 right-1.5 rounded-full bg-accent p-1 text-accent-ink" aria-label="Watching now">
             <Play className="h-3 w-3" fill="currentColor" />
           </span>
@@ -36,7 +55,7 @@ export function PosterTile({
             SERIES
           </span>
         )}
-        {mine?.status === "watchlist" && (
+        {!marking && mine?.status === "watchlist" && (
           <span className="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-accent backdrop-blur" aria-label="On your list">
             <Bookmark className="h-3 w-3" fill="currentColor" />
           </span>

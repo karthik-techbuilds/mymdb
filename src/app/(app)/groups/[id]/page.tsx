@@ -3,17 +3,24 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, LayoutGrid, LogOut, Plus, RefreshCw, Share2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, LogOut, Plus, RefreshCw, Share2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { languageName } from "@/lib/format";
+import { languageName, timeAgo } from "@/lib/format";
 import { useLibrary, type LibraryFilm } from "@/lib/useLibrary";
 import { useMe } from "@/lib/useMe";
 import type { Group } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { FilmSheet } from "@/components/FilmSheet";
-import { PosterTile } from "@/components/PosterTile";
+import { Poster } from "@/components/Poster";
 
-type Member = { user_id: string; role: "owner" | "member"; profiles: { display_name: string | null } | null };
+type Member = {
+  user_id: string;
+  role: "owner" | "member";
+  joined_at: string;
+  profiles: { display_name: string | null } | null;
+};
+type Watch = { user_id: string; title_id: string; status: "watching" | "watched"; reaction: -1 | 1 | null; updated_at: string };
+type Event = { key: string; at: string; who: string; verb: string; film?: LibraryFilm; note?: string | null };
 
 export default function GroupPage() {
   const { id } = useParams<{ id: string }>();
@@ -24,6 +31,7 @@ export default function GroupPage() {
 
   const [group, setGroup] = useState<Group | null | undefined>(undefined);
   const [members, setMembers] = useState<Member[]>([]);
+  const [watches, setWatches] = useState<Watch[]>([]);
   const [open, setOpen] = useState<LibraryFilm | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +39,7 @@ export default function GroupPage() {
   const load = useCallback(async () => {
     const [g, m] = await Promise.all([
       supabase.from("groups").select("id, name, invite_code").eq("id", id).maybeSingle(),
-      supabase.from("group_members").select("user_id, role, profiles(display_name)").eq("group_id", id).order("joined_at"),
+      supabase.from("group_members").select("user_id, role, joined_at, profiles(display_name)").eq("group_id", id).order("joined_at"),
     ]);
     setGroup(g.data);
     setMembers((m.data as unknown as Member[]) ?? []);
@@ -41,6 +49,56 @@ export default function GroupPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
     void load();
   }, [load]);
+
+  // Group-mates starting or finishing titles recommended here.
+  useEffect(() => {
+    const ids = (films ?? []).map((f) => f.film.id);
+    if (!ids.length || !members.length) return;
+    supabase
+      .from("user_films")
+      .select("user_id, title_id, status, reaction, updated_at")
+      .in("user_id", members.map((m) => m.user_id))
+      .in("title_id", ids)
+      .in("status", ["watching", "watched"])
+      .then(({ data }) => setWatches((data as Watch[]) ?? []));
+  }, [films, members, supabase]);
+
+  const activity = useMemo(() => {
+    const byId = new Map((films ?? []).map((f) => [f.film.id, f]));
+    const events: Event[] = [];
+    for (const f of films ?? []) {
+      const recs = [...f.recs].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      recs.forEach((r, i) =>
+        events.push({
+          key: r.id,
+          at: r.created_at,
+          who: r.recommended_by,
+          verb: i === 0 ? "recommended" : "vouched for",
+          film: f,
+          note: r.note,
+        }),
+      );
+    }
+    for (const w of watches) {
+      const f = byId.get(w.title_id);
+      // Recommending marks it watched for you; that's not news.
+      if (!f || (w.status === "watched" && f.recs.some((r) => r.recommended_by === w.user_id))) continue;
+      events.push({
+        key: `${w.user_id}:${w.title_id}`,
+        at: w.updated_at,
+        who: w.user_id,
+        verb: w.status === "watching" ? "started watching" : "finished",
+        film: f,
+        note: w.status === "watched" ? (w.reaction === 1 ? "Loved it" : w.reaction === -1 ? "Not for them" : null) : null,
+      });
+    }
+    members.forEach((m, i) =>
+      events.push({ key: `join:${m.user_id}`, at: m.joined_at, who: m.user_id, verb: i === 0 ? "started the group" : "joined" }),
+    );
+    return events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+  }, [films, watches, members]);
+  const nameOf = (id: string) =>
+    id === me?.id ? "You" : (members.find((m) => m.user_id === id)?.profiles?.display_name ?? "Someone");
 
   const isOwner = members.some((m) => m.user_id === me?.id && m.role === "owner");
   const inviteUrl = group ? `${typeof window === "undefined" ? "" : window.location.origin}/join/${group.invite_code}` : "";
@@ -138,42 +196,74 @@ export default function GroupPage() {
         </button>
       </div>
 
-      <div className="mt-10 mb-4 flex items-baseline justify-between">
-        <h2 className="display text-[26px]">Recommended here</h2>
-        {latest.length > 0 && (
-          <Link href={`/browse?group=${id}`} className="flex items-center gap-1 text-sm text-accent">
-            <LayoutGrid className="h-3.5 w-3.5" /> By language &amp; genre
-          </Link>
-        )}
-      </div>
-
       {films === null ? (
-        <div className="grid grid-cols-3 gap-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="aspect-[2/3] animate-pulse rounded-xl bg-surface-2" />
-          ))}
-        </div>
+        <div className="mt-6 h-14 animate-pulse rounded-2xl bg-surface-2" />
       ) : latest.length === 0 ? (
         <Link
           href={`/groups/${id}/add`}
-          className="flex flex-col items-center rounded-3xl border border-dashed border-line p-8 text-center"
+          className="mt-6 flex flex-col items-center rounded-3xl border border-dashed border-line p-8 text-center"
         >
           <Plus className="h-6 w-6 text-accent" />
           <p className="display mt-3 text-2xl">Add the first title</p>
           <p className="mt-1 text-sm text-muted">What&apos;s a film or series everyone here must watch?</p>
         </Link>
       ) : (
-        <div className="grid animate-rise grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4">
-          {latest.map((f) => (
-            <PosterTile
-              key={f.film.id}
-              film={f.film}
-              count={f.recs.length}
-              mine={mine.get(f.film.id)}
-              onOpen={() => setOpen(f)}
-            />
-          ))}
-        </div>
+        <Link
+          href={`/browse?group=${id}`}
+          className="mt-4 flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4"
+        >
+          <span className="flex -space-x-3">
+            {latest.slice(0, 3).map((f) => (
+              <Poster key={f.film.id} path={f.film.poster_path} title="" size="w185" className="w-8 rounded-md" />
+            ))}
+          </span>
+          <span className="min-w-0 flex-1 text-[15px] font-medium">
+            All {latest.length} {latest.length === 1 ? "title" : "titles"}, by language, genre or mood
+          </span>
+          <ChevronRight className="h-[18px] w-[18px] shrink-0 text-accent" />
+        </Link>
+      )}
+
+      {activity.length > 0 && (
+        <>
+          <h2 className="display mt-8 mb-2.5 text-[26px]">Activity</h2>
+          <ul className="overflow-hidden rounded-[20px] border border-line bg-surface">
+            {activity.map((e) => {
+              const who = members.find((m) => m.user_id === e.who);
+              const body = (
+                <>
+                  <Avatar name={who?.profiles?.display_name ?? nameOf(e.who)} seed={e.who} size={34} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm leading-snug">
+                      <b className="font-semibold">{nameOf(e.who)}</b> <span className="text-muted">{e.verb}</span>{" "}
+                      {e.film && <b className="font-semibold">{e.film.film.title}</b>}
+                    </span>
+                    {e.note && (
+                      <span className="display mt-0.5 block text-[17px] leading-snug text-text/85 italic">
+                        &ldquo;{e.note}&rdquo;
+                      </span>
+                    )}
+                    <span className="mt-0.5 block text-xs text-faint">{timeAgo(e.at)}</span>
+                  </span>
+                  {e.film && (
+                    <Poster path={e.film.film.poster_path} title="" size="w185" className="w-10 shrink-0 rounded-md" />
+                  )}
+                </>
+              );
+              return (
+                <li key={e.key} className="border-b border-line last:border-b-0">
+                  {e.film ? (
+                    <button className="flex w-full gap-3 px-4 py-3.5 text-left active:bg-surface-2" onClick={() => setOpen(e.film!)}>
+                      {body}
+                    </button>
+                  ) : (
+                    <div className="flex gap-3 px-4 py-3.5">{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       <div className="mt-14 flex flex-wrap gap-2 border-t border-line pt-6">
