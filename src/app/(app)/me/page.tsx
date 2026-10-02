@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dices, LogOut, Pencil, Plus, ThumbsDown, ThumbsUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { CATEGORIES, inCategory, type Category } from "@/lib/categories";
 import { useLibrary } from "@/lib/useLibrary";
 import { useMe } from "@/lib/useMe";
 import type { MyFilm } from "@/lib/filmStatus";
@@ -15,6 +16,8 @@ import { NameForm } from "@/components/NameForm";
 import { PosterTile } from "@/components/PosterTile";
 
 type Tab = "watching" | "watchlist" | "watched";
+// Show category chips once a tab has this many titles.
+const CATEGORY_MIN = 10;
 const TABS: { value: Tab; label: string }[] = [
   { value: "watching", label: "Watching" },
   { value: "watchlist", label: "To watch" },
@@ -38,6 +41,7 @@ export default function MePage() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [tab, setTab] = useState<Tab | null>(null);
+  const [category, setCategory] = useState<Category | null>(null);
   const [open, setOpen] = useState<Entry | null>(null);
   const [editingName, setEditingName] = useState(false);
 
@@ -101,7 +105,11 @@ export default function MePage() {
   };
   // Open on what you're in the middle of, if anything.
   const activeTab: Tab = tab ?? (counts.watching ? "watching" : "watchlist");
-  const shown = (entries ?? []).filter((e) => e.status === activeTab);
+  const inTab = (entries ?? []).filter((e) => e.status === activeTab);
+  // Category chips only earn their place on a long tab that mixes kinds of titles.
+  const tabCategories = CATEGORIES.filter((c) => inTab.some((e) => inCategory(e.films, c.value)));
+  const showCategories = inTab.length >= CATEGORY_MIN && tabCategories.length >= 2;
+  const shown = showCategories && category ? inTab.filter((e) => inCategory(e.films, category)) : inTab;
   const loved = (entries ?? []).filter((e) => e.reaction === 1).length;
   const recsFor = (titleId: string) => library.films?.find((f) => f.film.id === titleId)?.recs ?? [];
   const myState = (e: Entry): MyFilm => ({ status: e.status, reaction: e.reaction });
@@ -149,7 +157,10 @@ export default function MePage() {
         {TABS.map((t) => (
           <button
             key={t.value}
-            onClick={() => setTab(t.value)}
+            onClick={() => {
+              setTab(t.value);
+              setCategory(null);
+            }}
             className={`rounded-xl py-2 text-sm font-medium transition ${
               activeTab === t.value ? "bg-surface-3 text-text shadow" : "text-faint"
             }`}
@@ -158,6 +169,20 @@ export default function MePage() {
           </button>
         ))}
       </div>
+
+      {showCategories && (
+        <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
+          {tabCategories.map((c) => (
+            <button
+              key={c.value}
+              className={category === c.value ? "chip-on" : "chip"}
+              onClick={() => setCategory(category === c.value ? null : c.value)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-6">
         {entries === null ? (

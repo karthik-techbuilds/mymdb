@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Check, Search, SlidersHorizontal, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus, type MyFilm } from "@/lib/filmStatus";
 import { CATEGORIES, inCategory, type Category } from "@/lib/categories";
@@ -13,6 +13,7 @@ import { useLibrary, type LibraryFilm } from "@/lib/useLibrary";
 import { useMe } from "@/lib/useMe";
 import { FilmSheet } from "@/components/FilmSheet";
 import { PosterTile } from "@/components/PosterTile";
+import { Sheet } from "@/components/Sheet";
 import { Shelf } from "@/components/Shelf";
 
 type View = "language" | "genre" | "mood" | "recent";
@@ -52,6 +53,7 @@ function Browse() {
   const [q, setQ] = useState("");
   const [hideSeen, setHideSeen] = useState(false);
   const [category, setCategory] = useState<Category | null>(null);
+  const [filtering, setFiltering] = useState(false);
   const [open, setOpen] = useState<LibraryFilm | null>(null);
   // "Mark what you've seen": ticks apply instantly and save in the background.
   const [marking, setMarking] = useState(false);
@@ -75,12 +77,15 @@ function Browse() {
       .then(({ data }) => setGroups(data ?? []));
   }, [supabase]);
 
-  function setParam(key: string, value: string | null) {
+  function setParams(changes: Record<string, string | null>) {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
     router.replace(`${pathname}?${next}`, { scroll: false });
   }
+  const setParam = (key: string, value: string | null) => setParams({ [key]: value });
 
   // Group recommendations plus your own list, as one library.
   const all = useMemo(() => {
@@ -153,6 +158,19 @@ function Browse() {
       onOpen={() => (marking ? void toggleSeen(f.film.id) : setOpen(f))}
     />
   );
+  // Active filters, each removable from the chip row.
+  const active = [
+    source !== "all" && { key: "source", label: SOURCES.find((x) => x.value === source)!.label, clear: () => setParam("source", null) },
+    groupId && { key: "group", label: groups.find((g) => g.id === groupId)?.name ?? "Group", clear: () => setParam("group", null) },
+    category && { key: "category", label: CATEGORIES.find((c) => c.value === category)!.label, clear: () => setCategory(null) },
+    hideSeen && { key: "seen", label: "Hiding seen", clear: () => setHideSeen(false) },
+  ].filter(Boolean) as { key: string; label: string; clear: () => void }[];
+  function clearAll() {
+    setParams({ source: null, group: null });
+    setCategory(null);
+    setHideSeen(false);
+  }
+
   const unseen = visible.filter((f) => mine.get(f.film.id)?.status !== "watched").length;
   const ticked = [...ticks.values()].filter((v) => v?.status === "watched").length;
 
@@ -180,51 +198,107 @@ function Browse() {
         ))}
       </div>
 
-      <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">
-        {!groupId && (
-          <>
-            {SOURCES.map((s) => (
-              <button
-                key={s.value}
-                className={source === s.value ? "chip-on" : "chip"}
-                onClick={() => setParam("source", s.value === "all" ? null : s.value)}
-              >
-                {s.label}
-              </button>
-            ))}
-            <span className="w-px shrink-0 bg-line" />
-          </>
-        )}
-        {groups.length > 1 && source !== "list" && (
-          <>
-            <button className={!groupId ? "chip-on" : "chip"} onClick={() => setParam("group", null)}>
-              All groups
-            </button>
-            {groups.map((g) => (
-              <button key={g.id} className={groupId === g.id ? "chip-on" : "chip"} onClick={() => setParam("group", g.id)}>
-                {g.name}
-              </button>
-            ))}
-            <span className="w-px shrink-0 bg-line" />
-          </>
-        )}
-        <button className={hideSeen ? "chip-on" : "chip"} onClick={() => setHideSeen(!hideSeen)}>
-          Hide seen
+      {/* One Filters button; what's active shows as removable chips */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          className={`${active.length ? "chip-on" : "chip"} flex min-h-9 items-center gap-1.5`}
+          onClick={() => setFiltering(true)}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" /> Filters{active.length ? ` · ${active.length}` : ""}
         </button>
-      </div>
-
-      {/* Categories get their own row so they're visible without scrolling */}
-      <div className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4">
-        {categories.map((c) => (
+        {active.map((f) => (
           <button
-            key={c.value}
-            className={category === c.value ? "chip-on" : "chip"}
-            onClick={() => setCategory(category === c.value ? null : c.value)}
+            key={f.key}
+            className="chip flex min-h-9 items-center gap-1 text-text"
+            onClick={f.clear}
+            aria-label={`Remove filter ${f.label}`}
           >
-            {c.label}
+            {f.label} <X className="h-3.5 w-3.5 text-muted" />
           </button>
         ))}
       </div>
+
+      {filtering && (
+        <Sheet
+          title="Filters"
+          onClose={() => setFiltering(false)}
+          footer={
+            <div className="flex gap-2">
+              <button className="btn-ghost flex-1" onClick={clearAll} disabled={!active.length}>
+                Clear all
+              </button>
+              <button className="btn-primary flex-[2]" onClick={() => setFiltering(false)}>
+                Show {visible.length} {visible.length === 1 ? "title" : "titles"}
+              </button>
+            </div>
+          }
+        >
+          <p className="eyebrow mb-2">Show</p>
+          <div className="grid grid-cols-3 rounded-2xl border border-line bg-surface-2/60 p-1">
+            {SOURCES.map((x) => (
+              <button
+                key={x.value}
+                onClick={() => setParams({ source: x.value === "all" ? null : x.value, ...(x.value === "list" ? { group: null } : {}) })}
+                className={`rounded-xl py-2 text-sm font-medium transition ${
+                  source === x.value ? "bg-surface-3 text-text shadow" : "text-muted"
+                }`}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+
+          {groups.length > 1 && source !== "list" && (
+            <>
+              <p className="eyebrow mt-6 mb-1">Group</p>
+              <ul className="divide-y divide-line">
+                {[{ id: null, name: "All groups" }, ...groups].map((g) => {
+                  const on = (groupId ?? null) === g.id;
+                  return (
+                    <li key={g.id ?? "all"}>
+                      <button
+                        className="flex min-h-12 w-full items-center gap-3 text-left text-[15px]"
+                        onClick={() => setParams({ group: g.id })}
+                        aria-pressed={on}
+                      >
+                        <span className={`min-w-0 flex-1 truncate ${on ? "font-semibold text-text" : "text-muted"}`}>{g.name}</span>
+                        {on && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+
+          <p className="eyebrow mt-6 mb-2">Type</p>
+          <div className="flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <button
+                key={c.value}
+                className={category === c.value ? "chip-on" : "chip"}
+                onClick={() => setCategory(category === c.value ? null : c.value)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            className="mt-6 flex min-h-12 w-full items-center justify-between rounded-2xl border border-line bg-surface-2/60 px-4 text-left text-[15px]"
+            onClick={() => setHideSeen(!hideSeen)}
+            role="switch"
+            aria-checked={hideSeen}
+          >
+            Hide titles I&apos;ve seen
+            <span className={`relative h-6 w-10 rounded-full transition ${hideSeen ? "bg-accent" : "bg-surface-3"}`}>
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-text transition-all ${hideSeen ? "left-[18px]" : "left-0.5"}`}
+              />
+            </span>
+          </button>
+        </Sheet>
+      )}
 
       {all && all.length > 0 && !marking && unseen > 0 && (
         <div className="mt-5 flex items-center gap-3 rounded-[18px] border border-accent/35 bg-accent/8 px-4 py-3.5">

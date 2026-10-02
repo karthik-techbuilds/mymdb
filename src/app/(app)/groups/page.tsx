@@ -7,6 +7,7 @@ import { ChevronRight, Link2, Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/Avatar";
 import { Poster } from "@/components/Poster";
+import { Sheet } from "@/components/Sheet";
 
 type Row = {
   id: string;
@@ -24,6 +25,8 @@ export default function GroupsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
+  // With groups listed, creating and joining open in a sheet instead of taking up the page.
+  const [sheet, setSheet] = useState<"create" | "join" | null>(null);
 
   useEffect(() => {
     supabase
@@ -55,10 +58,78 @@ export default function GroupsPage() {
     router.push(`/join/${encodeURIComponent(code)}`);
   }
 
+  const createForm = (
+    <form onSubmit={create} noValidate className="space-y-3">
+      <input
+        className="input"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError(null);
+        }}
+        placeholder="e.g. College gang, Family"
+        maxLength={60}
+        aria-label="Group name"
+        autoFocus={sheet === "create"}
+      />
+      <button className="btn-primary w-full" disabled={busy}>
+        <Plus className="h-4 w-4" /> Create group
+      </button>
+      {error && (
+        <p className="text-sm text-bad" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+
+  const joinForm = (
+    <form onSubmit={join} noValidate className="space-y-3">
+      <input
+        className="input"
+        value={invite}
+        onChange={(e) => {
+          setInvite(e.target.value);
+          setJoinError(null);
+        }}
+        placeholder="Paste the invite link or code"
+        aria-label="Invite link or code"
+        autoFocus={sheet === "join"}
+      />
+      <button className={sheet === "join" ? "btn-primary w-full" : "btn-ghost w-full"}>
+        <Link2 className="h-4 w-4" /> Join
+      </button>
+      {joinError && (
+        <p className="text-sm text-bad" role="alert">
+          {joinError}
+        </p>
+      )}
+    </form>
+  );
+
+  const hasGroups = !!groups?.length;
+
   return (
     <section>
-      <p className="eyebrow">Private circles</p>
-      <h1 className="display mt-1 text-[40px] leading-none">Groups</h1>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow">Private circles</p>
+          <h1 className="display mt-1 text-[40px] leading-none">Groups</h1>
+        </div>
+        {hasGroups && (
+          <div className="flex shrink-0 gap-2 pb-1">
+            <button className="chip flex min-h-10 items-center gap-1.5 text-text" onClick={() => setSheet("join")}>
+              <Link2 className="h-4 w-4" /> Join
+            </button>
+            <button
+              className="flex min-h-10 items-center gap-1.5 rounded-full bg-accent px-3.5 text-sm font-semibold text-accent-ink"
+              onClick={() => setSheet("create")}
+            >
+              <Plus className="h-4 w-4" /> New
+            </button>
+          </div>
+        )}
+      </div>
       <p className="mt-3 text-sm text-muted">Each group is private. Only its members see what&apos;s recommended in it.</p>
 
       <ul className="mt-6 space-y-3">
@@ -100,52 +171,37 @@ export default function GroupsPage() {
         ))}
       </ul>
 
-      <div className="mt-10 grid gap-4">
-        <form onSubmit={create} noValidate className="card space-y-3 p-5">
-          <p className="display text-2xl">Start a group</p>
-          <input
-            className="input"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError(null);
-            }}
-            placeholder="e.g. College gang, Family"
-            maxLength={60}
-            aria-label="Group name"
-          />
-          <button className="btn-primary w-full" disabled={busy}>
-            <Plus className="h-4 w-4" /> Create group
-          </button>
-          {error && (
-            <p className="text-sm text-bad" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
+      {/* No groups yet: starting or joining one is the whole point of this page. */}
+      {groups && !hasGroups && (
+        <div className="mt-4 grid gap-4">
+          <div className="card space-y-3 p-5">
+            <p className="display text-2xl">Start a group</p>
+            {createForm}
+          </div>
+          <div className="card space-y-3 p-5">
+            <p className="display text-2xl">Have an invite?</p>
+            {joinForm}
+          </div>
+        </div>
+      )}
 
-        <form onSubmit={join} noValidate className="card space-y-3 p-5">
-          <p className="display text-2xl">Have an invite?</p>
-          <input
-            className="input"
-            value={invite}
-            onChange={(e) => {
-              setInvite(e.target.value);
-              setJoinError(null);
-            }}
-            placeholder="Paste the invite link or code"
-            aria-label="Invite link or code"
-          />
-          <button className="btn-ghost w-full">
-            <Link2 className="h-4 w-4" /> Join
-          </button>
-          {joinError && (
-            <p className="text-sm text-bad" role="alert">
-              {joinError}
-            </p>
-          )}
-        </form>
-      </div>
+      {sheet && (
+        <Sheet
+          title={sheet === "create" ? "Start a group" : "Join a group"}
+          onClose={() => {
+            setSheet(null);
+            setError(null);
+            setJoinError(null);
+          }}
+        >
+          <p className="mb-4 text-sm text-muted">
+            {sheet === "create"
+              ? "Give it a name. You'll get an invite link to share once it's created."
+              : "Paste the invite link or code a friend sent you."}
+          </p>
+          {sheet === "create" ? createForm : joinForm}
+        </Sheet>
+      )}
     </section>
   );
 }
