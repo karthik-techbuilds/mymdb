@@ -84,8 +84,11 @@ export default function GroupPage() {
     }
     for (const w of watches) {
       const f = byId.get(w.title_id);
-      // Recommending marks it watched for you; that's not news.
+      // Recommending marks it watched for you, and having seen it before it was recommended
+      // here isn't news either; only count people who watched it after.
       if (!f || f.recs.some((r) => r.recommended_by === w.user_id)) continue;
+      const first = f.recs.reduce((min, r) => (r.created_at < min ? r.created_at : min), f.recs[0].created_at);
+      if (w.updated_at < first) continue;
       events.push({
         key: `${w.user_id}:${w.title_id}`,
         at: w.updated_at,

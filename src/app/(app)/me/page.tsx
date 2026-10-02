@@ -51,19 +51,36 @@ export default function MePage() {
       .order("updated_at", { ascending: false });
     setEntries((data as unknown as Entry[]) ?? []);
 
-    // How your recommendations landed: group-mates who watched a film you recommended.
-    const { data: recs } = await supabase.from("recommendations").select("title_id").eq("recommended_by", me.id);
-    const ids = [...new Set((recs ?? []).map((r) => r.title_id as string))];
+    // How your recommendations landed: group-mates who watched a title after you recommended it.
+    const { data: mine } = await supabase
+      .from("recommendations")
+      .select("title_id, created_at")
+      .eq("recommended_by", me.id);
+    const since = new Map<string, string>(); // your first recommendation of each title
+    for (const r of mine ?? []) {
+      const t = r.title_id as string;
+      if (!since.has(t) || r.created_at < since.get(t)!) since.set(t, r.created_at as string);
+    }
+    const ids = [...since.keys()];
     if (!ids.length) return setFeedback([]);
-    const { data: fb } = await supabase
-      .from("user_films")
-      .select("title_id, user_id, reaction, profiles(display_name), films(title)")
-      .in("title_id", ids)
-      .neq("user_id", me.id)
-      .eq("status", "watched")
-      .order("updated_at", { ascending: false })
-      .limit(20);
-    setFeedback((fb as unknown as Feedback[]) ?? []);
+    const [{ data: fb }, { data: others }] = await Promise.all([
+      supabase
+        .from("user_films")
+        .select("title_id, user_id, reaction, updated_at, profiles(display_name), films(title)")
+        .in("title_id", ids)
+        .neq("user_id", me.id)
+        .eq("status", "watched")
+        .order("updated_at", { ascending: false })
+        .limit(100),
+      supabase.from("recommendations").select("title_id, recommended_by").in("title_id", ids),
+    ]);
+    // Someone who recommended or vouched for it had seen it already; that isn't your pick landing.
+    const vouched = new Set((others ?? []).map((r) => `${r.recommended_by}:${r.title_id}`));
+    setFeedback(
+      ((fb as unknown as (Feedback & { updated_at: string })[]) ?? [])
+        .filter((f) => !vouched.has(`${f.user_id}:${f.title_id}`) && f.updated_at > since.get(f.title_id)!)
+        .slice(0, 20),
+    );
   }, [me, supabase]);
 
   useEffect(() => {
