@@ -8,7 +8,15 @@ import { SeriesTag } from "./FilmMeta";
 import { Poster } from "./Poster";
 
 // TMDB search box with results; calls onChoose with the tapped film.
-export function FilmSearch({ onChoose }: { onChoose: (film: SearchResult) => void }) {
+export function FilmSearch({
+  onChoose,
+  autoFocus = true,
+  placeholder = "Any film or series, any language",
+}: {
+  onChoose: (film: SearchResult) => void;
+  autoFocus?: boolean;
+  placeholder?: string;
+}) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -36,13 +44,13 @@ export function FilmSearch({ onChoose }: { onChoose: (film: SearchResult) => voi
         <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-faint" />
         <input
           className="input pl-11"
-          autoFocus
+          autoFocus={autoFocus}
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
             if (e.target.value.trim().length < 2) setResults([]);
           }}
-          placeholder="Any film or series, any language"
+          placeholder={placeholder}
           enterKeyHint="search"
         />
         {searching && <Loader2 className="absolute top-1/2 right-4 h-4 w-4 -translate-y-1/2 animate-spin text-faint" />}
