@@ -2,7 +2,7 @@ import "server-only";
 import type { Film, MediaType, Provider, ProvidersIn, SearchResult } from "./types";
 
 // Bump when fetchFilm starts storing something new; older cached rows refetch once.
-export const DETAILS_VERSION = 2;
+export const DETAILS_VERSION = 3;
 
 const API = "https://api.themoviedb.org/3";
 
@@ -109,6 +109,8 @@ type RawDetails = RawTitle & {
   number_of_seasons?: number;
   number_of_episodes?: number;
   "watch/providers"?: { results?: Record<string, RawRegion> };
+  imdb_id?: string | null; // films only
+  external_ids?: { imdb_id?: string | null }; // series need this append
   videos?: { results?: RawVideo[] };
 };
 
@@ -119,7 +121,7 @@ export async function fetchTitle(
 ): Promise<Omit<Film, "providers_updated_at"> & { details_version: number }> {
   const m = await tmdb<RawDetails>(`/${mediaType}/${tmdbId}`, {
     language: "en-US",
-    append_to_response: "watch/providers,videos",
+    append_to_response: "watch/providers,videos,external_ids",
   });
 
   const india = m["watch/providers"]?.results?.IN;
@@ -147,6 +149,7 @@ export async function fetchTitle(
     backdrop_path: m.backdrop_path,
     tagline: m.tagline || null,
     trailer_key: pickTrailer(m.videos?.results),
+    imdb_id: m.imdb_id || m.external_ids?.imdb_id || null,
     details_version: DETAILS_VERSION,
     overview: m.overview || null,
     providers_in: providers,

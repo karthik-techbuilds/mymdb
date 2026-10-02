@@ -26,6 +26,7 @@ export type Film = {
   backdrop_path: string | null;
   tagline: string | null;
   trailer_key: string | null;
+  imdb_id: string | null;
   overview: string | null;
   providers_in: ProvidersIn | null;
   providers_updated_at: string | null;

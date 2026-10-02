@@ -12,7 +12,7 @@ import { Poster } from "./Poster";
 import { Providers } from "./Providers";
 import { RecNotes } from "./RecNotes";
 import { RecommendPrompt } from "./RecommendPrompt";
-import { TrailerButton } from "./TrailerButton";
+import { ImdbLink, TrailerButton } from "./TrailerButton";
 
 // Bottom sheet with everything about one film and what you can do with it.
 export function FilmSheet({
@@ -113,7 +113,10 @@ export function FilmSheet({
             </div>
           </div>
           <FilmMeta film={film} className="mt-4" />
-          <TrailerButton trailerKey={film.trailer_key} className="mt-4" />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <TrailerButton trailerKey={film.trailer_key} />
+            <ImdbLink imdbId={film.imdb_id} title={film.title} year={film.release_year} />
+          </div>
           {film.tagline && <p className="display mt-4 text-lg text-accent/90 italic">{film.tagline}</p>}
           {film.overview && <p className="mt-3 text-[15px] leading-relaxed text-muted">{film.overview}</p>}
 
@@ -127,7 +130,7 @@ export function FilmSheet({
           )}
 
           <div className="mt-6 border-t border-line pt-5">
-            <Providers providers={film.providers_in} />
+            <Providers providers={film.providers_in} film={film} onUpdated={setFilm} />
           </div>
 
           <div className="mt-6 space-y-2">

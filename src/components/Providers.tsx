@@ -1,7 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
-import { Tv } from "lucide-react";
-import { logoUrl } from "@/lib/format";
-import type { Provider, ProvidersIn } from "@/lib/types";
+"use client";
+
+import { useState } from "react";
+import { Loader2, RefreshCw, Tv } from "lucide-react";
+import { logoUrl, timeAgo } from "@/lib/format";
+import type { Film, Provider, ProvidersIn } from "@/lib/types";
 
 // TMDB lists ad-supported tiers separately ("Amazon Prime Video with Ads"); show the service once.
 function dedupe(list: Provider[]) {
@@ -27,8 +30,30 @@ function Row({ label, list: raw }: { label: string; list: Provider[] }) {
   );
 }
 
+const updatedLabel = (iso: string) =>
+  new Date(iso).toDateString() === new Date().toDateString() ? "today" : timeAgo(iso).toLowerCase();
+
 // Where to watch in India. TMDB's terms require crediting JustWatch for this data.
-export function Providers({ providers }: { providers: ProvidersIn | null }) {
+// Pass `film` and `onUpdated` to show when it was checked and a Refresh link.
+export function Providers({
+  providers,
+  film,
+  onUpdated,
+}: {
+  providers: ProvidersIn | null;
+  film?: Pick<Film, "id" | "providers_updated_at">;
+  onUpdated?: (film: Film) => void;
+}) {
+  const [refreshing, setRefreshing] = useState(false);
+  async function refresh() {
+    if (!film || !onUpdated) return;
+    setRefreshing(true);
+    const res = await fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId: film.id, force: true }) })
+      .then((r) => r.json())
+      .catch(() => ({}));
+    setRefreshing(false);
+    if (res.film) onUpdated(res.film);
+  }
   const has = providers && (providers.stream.length || providers.rent.length || providers.buy.length);
   return (
     <div className="space-y-3">
@@ -43,8 +68,15 @@ export function Providers({ providers }: { providers: ProvidersIn | null }) {
           <Tv className="h-4 w-4" /> Not streaming in India right now.
         </p>
       )}
-      <p className="text-[10px] text-faint">
-        Availability via{" "}
+      <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-faint">
+        {film?.providers_updated_at && <span>Updated {updatedLabel(film.providers_updated_at)} ·</span>}
+        {film && onUpdated && (
+          <button className="inline-flex items-center gap-1 text-accent" onClick={refresh} disabled={refreshing}>
+            {refreshing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Refresh
+          </button>
+        )}
+        {film && onUpdated && <span>·</span>}
+        <span>Availability via</span>{" "}
         {providers?.link ? (
           <a href={providers.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">
             JustWatch

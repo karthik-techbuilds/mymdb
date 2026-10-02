@@ -18,7 +18,7 @@ import { Poster } from "@/components/Poster";
 import { Providers } from "@/components/Providers";
 import { RecNotes } from "@/components/RecNotes";
 import { RecommendPrompt } from "@/components/RecommendPrompt";
-import { TrailerButton } from "@/components/TrailerButton";
+import { ImdbLink, TrailerButton } from "@/components/TrailerButton";
 
 // One re-roll is the point: the app decides, so you don't have to.
 const REROLLS = 1;
@@ -560,7 +560,10 @@ function Pick() {
               </div>
             </div>
             <FilmMeta film={pick.film} className="mt-4" />
-            <TrailerButton trailerKey={pick.film.trailer_key} className="mt-4" />
+            <div className="mt-4 flex flex-wrap gap-2">
+              <TrailerButton trailerKey={pick.film.trailer_key} />
+              <ImdbLink imdbId={pick.film.imdb_id} title={pick.film.title} year={pick.film.release_year} />
+            </div>
           </div>
 
           <div className="relative mx-5 mt-5 border-t border-line pt-5">
@@ -583,7 +586,11 @@ function Pick() {
           )}
 
           <div className="relative mx-5 mt-5 border-t border-line pt-5">
-            <Providers providers={pick.film.providers_in} />
+            <Providers
+              providers={pick.film.providers_in}
+              film={pick.film}
+              onUpdated={(film) => setPick((p) => (p ? { ...p, film } : p))}
+            />
           </div>
 
           <div className="relative p-5">
