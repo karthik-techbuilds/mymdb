@@ -25,7 +25,7 @@ const REROLLS = 1;
 // Long enough to feel like a draw, short enough not to annoy.
 const SHUFFLE_MS = 1100;
 
-// "What": everything, or one of Browse's categories (films, series, anime, animation, documentaries).
+// "What": everything, or one of Library's categories (films, series, anime, animation, documentaries).
 const KINDS: { label: string; value: Category | null }[] = [
   { label: "Anything", value: null },
   ...CATEGORIES.map((c) => ({ label: c.label, value: c.value })),

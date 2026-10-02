@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, Dices, House, LayoutGrid, Users, type LucideIcon } from "lucide-react";
+import { CircleUser, Dices, House, LibraryBig, Users, type LucideIcon } from "lucide-react";
 
 type Tab = { href: string; label: string; Icon: LucideIcon };
 const left: Tab[] = [
   { href: "/", label: "Home", Icon: House },
-  { href: "/browse", label: "Browse", Icon: LayoutGrid },
+  { href: "/library", label: "Library", Icon: LibraryBig },
 ];
 const right: Tab[] = [
   { href: "/groups", label: "Groups", Icon: Users },
-  { href: "/me", label: "My list", Icon: Bookmark },
+  { href: "/you", label: "You", Icon: CircleUser },
 ];
 
 // Four tabs with "Pick for me" as a raised dice in the middle.

@@ -214,8 +214,8 @@ export default function GroupPage() {
         <div className="mt-8">
           <div className="flex items-baseline justify-between">
             <h2 className="display text-[26px]">Latest here</h2>
-            <Link href={`/browse?group=${id}`} className="flex min-h-11 items-center gap-1 text-[13px] text-accent">
-              {latest.length > 1 ? `All ${latest.length} titles` : "Browse"} <ChevronRight className="h-3.5 w-3.5" />
+            <Link href={`/library?group=${id}`} className="flex min-h-11 items-center gap-1 text-[13px] text-accent">
+              {latest.length > 1 ? `All ${latest.length} titles` : "In Library"} <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           </div>
           <div className="no-scrollbar -mx-4 mt-1 flex gap-3 overflow-x-auto px-4 pb-1">

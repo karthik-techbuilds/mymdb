@@ -55,7 +55,7 @@ export default function AddToListPage() {
 
   return (
     <section>
-      <Link href="/me" className="btn-quiet -ml-3">
+      <Link href="/library?mode=mine" className="btn-quiet -ml-3">
         <ArrowLeft className="h-4 w-4" /> My list
       </Link>
       <p className="eyebrow mt-3">Your own list · private to you</p>
@@ -72,7 +72,7 @@ export default function AddToListPage() {
       {added && !chosen && (
         <p className="mt-4 flex animate-rise items-center gap-2 rounded-2xl border border-good/30 bg-good/10 px-4 py-3 text-sm text-good">
           <Check className="h-4 w-4 shrink-0" /> {added}
-          <button className="ml-auto text-xs underline underline-offset-2" onClick={() => router.push("/me")}>
+          <button className="ml-auto text-xs underline underline-offset-2" onClick={() => router.push("/library?mode=mine&tab=watchlist")}>
             View list
           </button>
         </p>

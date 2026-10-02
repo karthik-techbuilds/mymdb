@@ -1,6 +1,6 @@
 import type { Film } from "./types";
 
-// Browse categories. TMDB has no "anime" label, so anime = animated and originally Japanese;
+// Library categories. TMDB has no "anime" label, so anime = animated and originally Japanese;
 // other animation (Pixar, Indian animation…) is "Animation". Films and Series include those too.
 export const CATEGORIES = [
   { value: "movie", label: "Films" },

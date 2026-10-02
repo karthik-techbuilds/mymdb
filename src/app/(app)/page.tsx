@@ -43,6 +43,8 @@ export default function HomePage() {
   const [groupCount, setGroupCount] = useState<number | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [now] = useState(() => moment());
+  // Friends who finished a recommended title and loved it (RLS shows only shared-group verdicts).
+  const [loves, setLoves] = useState<{ user_id: string; title_id: string }[]>([]);
 
   useEffect(() => {
     supabase
@@ -51,12 +53,25 @@ export default function HomePage() {
       .then(({ count }) => setGroupCount(count ?? 0));
   }, [supabase]);
 
+  useEffect(() => {
+    const ids = (films ?? []).map((f) => f.film.id);
+    if (!me || !ids.length) return;
+    supabase
+      .from("user_films")
+      .select("user_id, title_id")
+      .in("title_id", ids)
+      .neq("user_id", me.id)
+      .eq("status", "watched")
+      .eq("reaction", 1)
+      .then(({ data }) => setLoves(data ?? []));
+  }, [films, me, supabase]);
+
   const recsFor = useMemo(() => {
     const m = new Map((films ?? []).map((f) => [f.film.id, f.recs]));
     return (id: string) => m.get(id) ?? [];
   }, [films]);
 
-  const { watching, toWatch, fresh, favourites } = useMemo(() => {
+  const { watching, toWatch, fresh, favourites, can } = useMemo(() => {
     const done = (id: string) => ["watched", "dismissed"].includes(mine.get(id)?.status ?? "");
     // Newest recommendation by someone else, per title you haven't seen.
     const fresh = (films ?? [])
@@ -65,19 +80,32 @@ export default function HomePage() {
       .filter((f): f is typeof f & { rec: LibRec } => !!f.rec)
       .sort((a, b) => b.rec.created_at.localeCompare(a.rec.created_at))
       .slice(0, 10);
-    // Two or more different people vouch for it, and you haven't seen it.
+    // Two or more friends recommended it, vouched for it or finished it and loved it; you haven't seen it.
     const favourites = (films ?? [])
-      .map((f) => ({ ...f, people: new Set(f.recs.map((r) => r.recommended_by)).size }))
+      .map((f) => {
+        const people = new Set(f.recs.map((r) => r.recommended_by));
+        for (const l of loves) if (l.title_id === f.film.id) people.add(l.user_id);
+        people.delete(me?.id ?? "");
+        return { ...f, people: people.size };
+      })
       .filter((f) => f.people >= 2 && !done(f.film.id))
       .sort((a, b) => b.people - a.people || b.latest.localeCompare(a.latest))
       .slice(0, 10);
-    return {
-      watching: (list ?? []).filter((e) => e.status === "watching"),
-      toWatch: (list ?? []).filter((e) => e.status === "watchlist"),
-      fresh,
-      favourites,
+    const watching = (list ?? []).filter((e) => e.status === "watching");
+    const toWatch = (list ?? []).filter((e) => e.status === "watchlist");
+    // Only offer shortcuts that would find something (roughly what pick_film would consider).
+    const pickable = [
+      ...(films ?? []).filter((f) => !done(f.film.id) && mine.get(f.film.id)?.status !== "watching").map((f) => f.film),
+      ...toWatch.map((e) => e.film),
+    ];
+    const can = {
+      quick: pickable.some((f) => f.media_type === "movie" && !!f.runtime && f.runtime <= 120),
+      series: pickable.some((f) => f.media_type === "tv"),
+      rewatch: (list ?? []).some((e) => e.status === "watched" && e.reaction !== -1),
+      list: toWatch.length > 0,
     };
-  }, [films, mine, list, me?.id]);
+    return { watching, toWatch, fresh, favourites, can };
+  }, [films, mine, list, loves, me?.id]);
 
   if (loading || films === null || list === null || groupCount === null) {
     return <div className="mx-auto mt-24 h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />;
@@ -133,10 +161,17 @@ export default function HomePage() {
   return (
     <section>
       <InstallHint />
-      <p className="eyebrow">
-        {now.hello}, {me?.display_name}
-      </p>
-      <h1 className="display mt-2 text-[42px] leading-[1.02]">
+      <div className="flex items-center justify-between gap-3">
+        <p className="eyebrow">
+          {now.hello}, {me?.display_name}
+        </p>
+        {me && (
+          <Link href="/you" aria-label="You" className="shrink-0">
+            <Avatar name={me.display_name} seed={me.id} size={36} />
+          </Link>
+        )}
+      </div>
+      <h1 className="display mt-1 text-[42px] leading-[1.02]">
         {now.lead} <span className="text-accent italic">{now.accent}</span>
       </h1>
 
@@ -152,7 +187,7 @@ export default function HomePage() {
           <Dices className="h-5 w-5" /> Surprise me
         </Link>
         <div className="mt-2.5 grid grid-cols-2 gap-2">
-          {SHORTCUTS.map(({ mode, label, Icon }) => (
+          {SHORTCUTS.filter((x) => can[x.mode]).map(({ mode, label, Icon }) => (
             <Link
               key={mode}
               href={`/pick?mode=${mode}`}
@@ -207,7 +242,7 @@ export default function HomePage() {
       )}
 
       {fresh.length > 0 && (
-        <Row title="New from your groups" href="/browse?view=recent&source=groups" link="See all">
+        <Row title="New from your groups" href="/library?view=recent" link="See all">
           {fresh.map(({ film, rec }) => (
             <button key={film.id} className="w-[132px] shrink-0 text-left" onClick={() => openFilm(film)}>
               <Poster path={film.poster_path} title={film.title} />
@@ -222,13 +257,16 @@ export default function HomePage() {
               ) : (
                 <span className="mt-1 line-clamp-1 block text-[13px] font-medium">{film.title}</span>
               )}
+              {film.providers_in?.stream?.[0] && (
+                <span className="mt-1 line-clamp-1 block text-[11px] text-accent/90">On {film.providers_in.stream[0].name}</span>
+              )}
             </button>
           ))}
         </Row>
       )}
 
       {favourites.length > 0 && (
-        <Row title="Group favourites" sub="Vouched for by two or more friends, not seen by you">
+        <Row title="Friends' favourites" sub="Recommended or loved by two or more friends, not seen by you">
           {favourites.map(({ film, people }) => (
             <button key={film.id} className="w-[116px] shrink-0 text-left" onClick={() => openFilm(film)}>
               <div className="relative">
@@ -244,7 +282,11 @@ export default function HomePage() {
       )}
 
       {toWatch.length > 0 && (
-        <Row title="On your list" href="/me" link={toWatch.length > 8 ? `See all ${toWatch.length}` : "See all"}>
+        <Row
+          title="On your list"
+          href="/library?mode=mine&tab=watchlist"
+          link={toWatch.length > 8 ? `See all ${toWatch.length}` : "See all"}
+        >
           {toWatch.slice(0, 12).map((e) => (
             <button key={e.film.id} className="w-24 shrink-0 text-left" onClick={() => openFilm(e.film)}>
               <Poster path={e.film.poster_path} title={e.film.title} size="w185" />
