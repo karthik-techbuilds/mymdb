@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { cacheGet, cacheSet } from "@/lib/clientCache";
 import { createClient } from "@/lib/supabase/client";
 import type { MyFilm } from "@/lib/filmStatus";
 import type { Film, FilmStatus } from "@/lib/types";
@@ -27,9 +28,12 @@ export type ListEntry = MyFilm & { film: Film; updated_at: string };
 // your own list.
 export function useLibrary(groupId?: string | null) {
   const supabase = useMemo(() => createClient(), []);
-  const [films, setFilms] = useState<LibraryFilm[] | null>(null);
-  const [mine, setMine] = useState<Map<string, MyFilm>>(new Map());
-  const [list, setList] = useState<ListEntry[] | null>(null);
+  const key = `library:${groupId ?? ""}`;
+  type Data = { films: LibraryFilm[]; mine: Map<string, MyFilm>; list: ListEntry[] };
+  const cached = cacheGet<Data>(key);
+  const [films, setFilms] = useState<LibraryFilm[] | null>(cached?.films ?? null);
+  const [mine, setMine] = useState<Map<string, MyFilm>>(cached?.mine ?? new Map());
+  const [list, setList] = useState<ListEntry[] | null>(cached?.list ?? null);
 
   const reload = useCallback(async () => {
     let q = supabase
@@ -37,14 +41,15 @@ export function useLibrary(groupId?: string | null) {
       .select("id, note, group_id, recommended_by, created_at, moods, profiles(display_name), groups(name), films(*)")
       .order("created_at", { ascending: false });
     if (groupId) q = q.eq("group_id", groupId);
-    const { data: auth } = await supabase.auth.getUser();
+    // Read on the device, so the queries below don't wait on the auth server.
+    const { data: auth } = await supabase.auth.getClaims();
     // Group-mates' rows are readable too (for "how your picks landed"), so filter to yours.
     const [recs, uf] = await Promise.all([
       q,
       supabase
         .from("user_films")
         .select("title_id, status, reaction, updated_at, films(*)")
-        .eq("user_id", auth.user?.id ?? "")
+        .eq("user_id", auth?.claims.sub ?? "")
         .order("updated_at", { ascending: false }),
     ]);
 
@@ -57,14 +62,18 @@ export function useLibrary(groupId?: string | null) {
     }
     type Row = { title_id: string; status: FilmStatus; reaction: -1 | 1 | null; updated_at: string; films: Film };
     const rows = (uf.data ?? []) as unknown as Row[];
-    setFilms([...byFilm.values()]);
-    setMine(new Map(rows.map((x) => [x.title_id, { status: x.status, reaction: x.reaction }])));
-    setList(
-      rows
+    const next: Data = {
+      films: [...byFilm.values()],
+      mine: new Map(rows.map((x) => [x.title_id, { status: x.status, reaction: x.reaction }])),
+      list: rows
         .filter((x) => x.status !== "dismissed" && x.films)
         .map((x) => ({ status: x.status, reaction: x.reaction, updated_at: x.updated_at, film: x.films })),
-    );
-  }, [groupId, supabase]);
+    };
+    cacheSet(key, next);
+    setFilms(next.films);
+    setMine(next.mine);
+    setList(next.list);
+  }, [groupId, key, supabase]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch

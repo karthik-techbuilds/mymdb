@@ -1,5 +1,6 @@
 "use client";
 
+import { cacheClear } from "@/lib/clientCache";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -74,6 +75,7 @@ export default function YouPage() {
 
   async function signOut() {
     await supabase.auth.signOut();
+    cacheClear();
     router.replace("/login");
     router.refresh();
   }
