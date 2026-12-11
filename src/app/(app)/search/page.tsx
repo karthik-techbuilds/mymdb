@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, Loader2, Search } from "lucide-react";
+import { Check, ChevronRight, Loader2, Search, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { languageName } from "@/lib/format";
 import { useLibrary, type LibRec } from "@/lib/useLibrary";
 import { useMe } from "@/lib/useMe";
 import type { Film, SearchResult } from "@/lib/types";
+import type { MeaningMatch } from "@/app/api/search/meaning/route";
 import { SeriesTag } from "@/components/FilmMeta";
 import { FilmSheet } from "@/components/FilmSheet";
 import { Poster } from "@/components/Poster";
@@ -34,6 +35,7 @@ export default function SearchPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Open | null>(null);
+  const [meaning, setMeaning] = useState<MeaningMatch[]>([]);
 
   const term = q.trim().toLowerCase();
 
@@ -52,6 +54,19 @@ export default function SearchPage() {
     return () => clearTimeout(t);
   }, [term]);
 
+  // Titles from your groups and list that fit what you typed, by meaning as well as words
+  // ("slow quiet romance"). Failures just hide the section; title search still works.
+  useEffect(() => {
+    if (term.length < 3) return;
+    const t = setTimeout(async () => {
+      const res = await fetch(`/api/search/meaning?q=${encodeURIComponent(term)}`)
+        .then((r) => r.json())
+        .catch(() => ({}));
+      setMeaning(res.results ?? []);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [term]);
+
   // Everything you can already see: group recommendations plus your own list.
   const known = useMemo(() => {
     const m = new Map<string, { film: Film; recs: LibRec[] }>();
@@ -66,6 +81,9 @@ export default function SearchPage() {
       ({ film }) => film.title.toLowerCase().includes(term) || film.original_title?.toLowerCase().includes(term),
     );
   }, [known, term]);
+
+  const localIds = new Set(local.map((l) => l.film.id));
+  const described = term.length < 3 ? [] : meaning.filter((m) => !localIds.has(m.film.id));
 
   const rest = term.length < 2 ? [] : results.filter((r) => !known.has(r.id));
 
@@ -125,8 +143,9 @@ export default function SearchPage() {
             onChange={(e) => {
               setQ(e.target.value);
               if (e.target.value.trim().length < 2) setResults([]);
+              if (e.target.value.trim().length < 3) setMeaning([]);
             }}
-            placeholder="Find a film or series"
+            placeholder="Find a title, or describe a mood"
             aria-label="Find a film or series"
             enterKeyHint="search"
           />
@@ -139,7 +158,8 @@ export default function SearchPage() {
 
       {!term && (
         <p className="mt-8 text-center text-sm text-muted">
-          Any film or series, any language. Titles your groups and list already have come first.
+          Any film or series, any language. Or describe what you&apos;re in the mood for, like &ldquo;slow quiet
+          romance&rdquo;, to search your groups and list by meaning.
         </p>
       )}
 
@@ -169,9 +189,43 @@ export default function SearchPage() {
         </>
       )}
 
+      {described.length > 0 && (
+        <>
+          <p className="eyebrow mt-7 mb-1.5 flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5" /> Fits your description
+          </p>
+          <ul>
+            {described.map(({ film, matched, note }) => {
+              const recs = known.get(film.id)?.recs ?? [];
+              return (
+                <li key={film.id}>
+                  <button
+                    className="flex w-full items-center gap-3 rounded-2xl py-2 text-left transition active:bg-surface-2"
+                    onClick={() => setOpen({ film, recs })}
+                  >
+                    <Poster path={film.poster_path} title={film.title} size="w185" className="w-12 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{film.title}</span>
+                      <span className="block text-xs text-faint">
+                        {film.media_type === "tv" && <SeriesTag className="mr-1.5" />}
+                        {describe(film, recs)}
+                      </span>
+                      {matched === "note" && note && (
+                        <span className="mt-0.5 block truncate text-xs text-muted italic">&ldquo;{note}&rdquo;</span>
+                      )}
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
       {rest.length > 0 && (
         <>
-          <p className="eyebrow mt-7 mb-1.5">{local.length ? "Everything else" : "Results"}</p>
+          <p className="eyebrow mt-7 mb-1.5">{local.length || described.length ? "Everything else" : "Results"}</p>
           <ul>
             {rest.map((r) => (
               <li key={r.id} className="flex items-center gap-3 py-2">
@@ -217,7 +271,7 @@ export default function SearchPage() {
         </>
       )}
 
-      {term.length >= 2 && !searching && !local.length && !rest.length && !error && (
+      {term.length >= 2 && !searching && !local.length && !described.length && !rest.length && !error && (
         <p className="mt-8 text-center text-sm text-muted">No matches.</p>
       )}
       {error && <p className="mt-4 text-sm text-bad">{error}</p>}

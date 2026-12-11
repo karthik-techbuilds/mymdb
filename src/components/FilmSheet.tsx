@@ -12,6 +12,7 @@ import { Poster } from "./Poster";
 import { Providers } from "./Providers";
 import { RecNotes } from "./RecNotes";
 import { RecommendPrompt } from "./RecommendPrompt";
+import { WhyWatch } from "./WhyWatch";
 import { ImdbLink, TrailerButton } from "./TrailerButton";
 
 // Bottom sheet with everything about one film and what you can do with it.
@@ -119,6 +120,8 @@ export function FilmSheet({
           </div>
           {film.tagline && <p className="display mt-4 text-lg text-accent/90 italic">{film.tagline}</p>}
           {film.overview && <p className="mt-3 text-[15px] leading-relaxed text-muted">{film.overview}</p>}
+          {/* Only useful before you've seen it. key: a new title starts fresh. */}
+          {mine?.status !== "watched" && <WhyWatch key={film.id} titleId={film.id} />}
 
           {recs.length > 0 && (
             <div className="mt-6 border-t border-line pt-5">

@@ -1,0 +1,24 @@
+[
+  {
+    "query": "a family covers up a crime and outsmarts the police",
+    "expect": [
+      "movie:REPLACE_ME"
+    ],
+    "why": "Describes a plot without naming it: tests meaning, not words"
+  },
+  {
+    "query": "REPLACE_ME: an unusual word from a tagline or a friend's note",
+    "expect": [
+      "movie:REPLACE_ME"
+    ],
+    "why": "Exact words: keyword search should win here. (Cast names are not indexed yet.)"
+  },
+  {
+    "query": "something light and feel-good for a tired weeknight",
+    "expect": [
+      "movie:REPLACE_ME",
+      "tv:REPLACE_ME"
+    ],
+    "why": "Mood only: should match friends' notes and mood tags"
+  }
+]

@@ -43,3 +43,7 @@ next-env.d.ts
 
 # per-folder account tokens (direnv)
 .envrc
+
+# python
+__pycache__/
+ai/.venv/

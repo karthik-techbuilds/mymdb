@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Send, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { MoodPicker } from "./MoodPicker";
 
@@ -29,6 +29,21 @@ export function RecommendPrompt({
   const [moods, setMoods] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggested, setSuggested] = useState(false);
+
+  // AI suggests moods from the title and your note; you keep the final say.
+  async function suggest() {
+    setSuggesting(true);
+    const res = await fetch("/api/ai/moods", { method: "POST", body: JSON.stringify({ titleId, note }) })
+      .then((r) => r.json())
+      .catch(() => ({}));
+    setSuggesting(false);
+    if (!res.suggestions?.length) return setError(res.error ?? "No suggestions this time.");
+    setError(null);
+    setMoods(res.suggestions.map((s: { mood: string }) => s.mood));
+    setSuggested(true);
+  }
 
   useEffect(() => {
     (async () => {
@@ -122,7 +137,24 @@ export function RecommendPrompt({
         onChange={(e) => setNote(e.target.value)}
         placeholder={vouchIn ? "Add your own note (optional)" : "Why should they watch it? (optional)"}
       />
-      <MoodPicker value={moods} onChange={setMoods} />
+      <MoodPicker
+        value={moods}
+        onChange={(v) => {
+          setMoods(v);
+          setSuggested(false);
+        }}
+        hint={suggested ? "suggested by AI from your note, tap to change" : undefined}
+        action={
+          <button
+            type="button"
+            className="flex min-h-9 shrink-0 items-center gap-1 text-[13px] text-accent disabled:opacity-50"
+            onClick={suggest}
+            disabled={suggesting}
+          >
+            {suggesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Suggest
+          </button>
+        }
+      />
       <div className="grid grid-cols-2 gap-2">
         <button className="btn-ghost" onClick={() => onDone(false)} disabled={busy}>
           Not now

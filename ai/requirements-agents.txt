@@ -1,0 +1,5 @@
+# Stage 4+ frameworks. The stage 1-3 scripts need none of these.
+#   python3.14 -m venv ai/.venv && ai/.venv/bin/pip install -r ai/requirements-agents.txt
+langgraph
+langchain-google-genai
+langchain-openai

@@ -1,12 +1,29 @@
+import type { ReactNode } from "react";
 import { MAX_MOODS, MOODS } from "@/lib/moods";
 
 // Up to MAX_MOODS mood tags for a recommendation.
-export function MoodPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function MoodPicker({
+  value,
+  onChange,
+  action,
+  hint,
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+  action?: ReactNode; // e.g. a "Suggest" button, shown beside the heading
+  hint?: string; // replaces the default help text
+}) {
   return (
     <div>
-      <p className="eyebrow mb-2">
-        Mood <span className="normal-case tracking-normal text-faint">· up to {MAX_MOODS}, helps friends filter picks</span>
-      </p>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="eyebrow">
+          Mood{" "}
+          <span className="normal-case tracking-normal text-faint">
+            · {hint ?? `up to ${MAX_MOODS}, helps friends filter picks`}
+          </span>
+        </p>
+        {action}
+      </div>
       <div className="flex flex-wrap gap-2">
         {MOODS.map((m) => {
           const on = value.includes(m.value);
