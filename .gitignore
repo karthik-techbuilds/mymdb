@@ -47,3 +47,6 @@ next-env.d.ts
 # python
 __pycache__/
 ai/.venv/
+
+# Supabase CLI local state
+supabase/.temp/
