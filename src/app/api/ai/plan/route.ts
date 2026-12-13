@@ -28,6 +28,7 @@ import { titlesFromToolResult, titlesNamedIn, toTranscript, type TitleRef } from
 export const maxDuration = 60;
 
 const DAILY_LIMIT = Number(process.env.AGENT_DAILY_LIMIT || 30);
+const RESUME_HOURS = 3; // opening /plan continues a conversation only this recent
 const FALLBACK = "Sorry, I couldn't settle on something. Try telling me a bit more about what you want.";
 
 type Body = { threadId?: string; message?: string; decisions?: Record<string, boolean> };
@@ -66,7 +67,15 @@ export async function GET(request: NextRequest) {
 
   let threadId = request.nextUrl.searchParams.get("threadId");
   if (!threadId) {
-    const { data } = await supabase.from("agent_threads").select("id").order("updated_at", { ascending: false }).limit(1).maybeSingle();
+    // Only reopen tonight's conversation; after a few hours, start fresh with the starters.
+    const since = new Date(Date.now() - RESUME_HOURS * 3600_000).toISOString();
+    const { data } = await supabase
+      .from("agent_threads")
+      .select("id")
+      .gte("updated_at", since)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     threadId = data?.id ?? null;
   }
   if (!threadId || !(await ownsThread(supabase, threadId))) return NextResponse.json({ threadId: null, items: [], pending: [] });

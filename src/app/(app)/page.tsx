@@ -198,9 +198,10 @@ export default function HomePage() {
           </Link>
           <Link
             href="/plan"
-            className="relative flex min-h-[132px] flex-col justify-between overflow-hidden rounded-[20px] border border-accent/50 bg-surface-2 p-4 transition hover:border-accent active:scale-[0.98]"
+            // The glow is a gradient, not a blurred element: Safari doesn't clip blurred children
+            // to rounded corners and showed a dark square past the border.
+            className="relative flex min-h-[132px] flex-col justify-between rounded-[20px] border border-accent/50 bg-surface-2 bg-[radial-gradient(circle_at_88%_0%,rgb(242_181_68/0.22),transparent_62%)] p-4 transition hover:border-accent active:scale-[0.98]"
           >
-            <span aria-hidden className="pointer-events-none absolute -top-12 -right-10 h-36 w-36 rounded-full bg-accent/20 blur-2xl" />
             <span className="relative flex items-center justify-between">
               <Sparkles className="h-7 w-7 text-accent" />
               <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-accent">
