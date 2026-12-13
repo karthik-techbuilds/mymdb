@@ -24,7 +24,7 @@ const MAX_REASONS = 3;
 export type Source = { id: string; kind: string; label: string; content: string; similarity: number | null };
 export type Reason = { text: string; sources: string[] };
 export type WhyWatch = { verdict: string; reasons: Reason[]; watch_out: string | null };
-export type WhyWatchResult = { answer: WhyWatch; sources: Source[]; cached: boolean };
+export type WhyWatchResult = { answer: WhyWatch; sources: Source[]; cached: boolean; model: string };
 
 const SYSTEM = `You help one person decide whether to watch a film or series tonight.
 You get numbered sources: TMDB details, notes and verdicts from the person's friends, and titles the person liked that are similar.
@@ -67,8 +67,8 @@ export async function whyWatch(
   titleId: string,
   opts: { refresh?: boolean } = {},
 ): Promise<WhyWatchResult> {
-  const llm = getLlm();
-  if (!llm) throw new NotConfigured("No LLM is configured (set GEMINI_API_KEY)");
+  const llm = getLlm("why_watch");
+  if (!llm) throw new NotConfigured("No LLM is configured (set the API key for the model chosen by LLM in .env.example)");
 
   // 1. retrieve
   const { data: rows, error } = await supabase.rpc("why_watch_sources", {
@@ -91,7 +91,7 @@ export async function whyWatch(
       .eq("title_id", titleId)
       .maybeSingle();
     if (hit && hit.model === llm.key && hit.prompt_version === PROMPT_VERSION && hit.sources_hash === sourcesHash) {
-      return { answer: hit.answer as WhyWatch, sources, cached: true };
+      return { answer: hit.answer as WhyWatch, sources, cached: true, model: hit.model };
     }
   }
 
@@ -121,7 +121,7 @@ export async function whyWatch(
   });
   if (saveError) console.error("why_watch_answers", saveError);
 
-  return { answer, sources, cached: false };
+  return { answer, sources, cached: false, model: llm.key };
 }
 
 // The schema asks for the right shape, but models don't always comply, and a citation

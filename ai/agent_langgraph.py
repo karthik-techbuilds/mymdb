@@ -45,6 +45,7 @@ from langgraph.types import Command, interrupt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agent_manual import MAX_STEPS, Run  # noqa: E402
 from agent_tools import SYSTEM, Tool, default_embedder, make_tools  # noqa: E402
+from llm import fmt_cost  # noqa: E402
 
 
 class State(MessagesState):
@@ -56,6 +57,11 @@ def chat_model(key: str | None):
     from agent_models import get_chat_model
 
     m = get_chat_model(key)
+    if m.provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+
+        # No temperature: current Claude models reject non-default sampling settings.
+        return ChatAnthropic(model=m.model, api_key=os.environ["ANTHROPIC_API_KEY"], max_tokens=8192, effort="medium")
     if m.provider == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -128,13 +134,14 @@ def ask_person(pending: list[dict]) -> dict[str, bool]:
 class GraphAgent:
     """Same ask() -> Run interface as ManualAgent, so evals can run both."""
 
-    def __init__(self, tools: list[Tool], model, confirm=ask_person, trace=False):
+    def __init__(self, tools: list[Tool], model, confirm=ask_person, trace=False, key=""):
+        self.key = key
         self.graph = build_graph(tools, model)
         self.confirm, self.trace = confirm, trace
         self.thread = {"configurable": {"thread_id": str(uuid.uuid4())}, "recursion_limit": 3 * MAX_STEPS}
 
     def ask(self, question: str) -> Run:
-        run, started = Run(), time.time()
+        run, started = Run(model=self.key), time.time()
         seen = len(self.graph.get_state(self.thread).values.get("messages", []))
         payload = {"messages": [HumanMessage(question)]}
         while True:
@@ -157,7 +164,8 @@ class GraphAgent:
             if isinstance(m, AIMessage):
                 run.steps += 1
                 u = m.usage_metadata or {}
-                run.tokens += u.get("input_tokens", 0) + u.get("output_tokens", 0)
+                run.input_tokens += u.get("input_tokens", 0)
+                run.output_tokens += u.get("output_tokens", 0)
                 for c in m.tool_calls:
                     approvals_asked[c["id"]] = c
             elif isinstance(m, ToolMessage):
@@ -176,14 +184,16 @@ class GraphAgent:
 def build(model_key=None, trace=False, confirm=ask_person, session=None) -> GraphAgent:
     from user_session import UserSession
 
+    from agent_models import get_chat_model
+
     tools = make_tools(session or UserSession(), default_embedder())
-    return GraphAgent(tools, chat_model(model_key), confirm, trace)
+    return GraphAgent(tools, chat_model(model_key), confirm, trace, key=get_chat_model(model_key).key)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("question", nargs="?")
-    ap.add_argument("--model", help="provider/model (default: LLM_* environment)")
+    ap.add_argument("--model", help="claude, gemini, ... or provider/model (default: LLM_AGENT, then LLM)")
     ap.add_argument("--trace", action="store_true")
     ap.add_argument("--draw", action="store_true", help="print the graph as Mermaid and exit")
     args = ap.parse_args()
@@ -199,14 +209,14 @@ def main() -> None:
         return
 
     agent = build(args.model, args.trace)
-    print("Signed in. Ctrl-C to quit.\n")
+    print(f"Signed in. Model: {agent.key}. Ctrl-C to quit.\n")
     questions = [args.question] if args.question else iter(lambda: input("you: "), None)
     for q in questions:
         if q.strip():
             run = agent.ask(q)
             print(f"\nassistant: {run.answer}\n")
             if args.trace:
-                print(f"  [{run.steps} model calls, {len(run.calls)} tool calls, {run.tokens} tokens, {run.seconds:.1f}s]\n")
+                print(f"  [{run.steps} model calls, {len(run.calls)} tool calls, {run.tokens} tokens, ~{fmt_cost(run.cost)}, {run.seconds:.1f}s]\n")
 
 
 if __name__ == "__main__":

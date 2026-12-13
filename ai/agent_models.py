@@ -3,10 +3,14 @@
 Every provider speaks a different wire format for tools; this file is where that
 difference lives, so the agent loop never sees it:
 
-    conv = get_chat_model("gemini/gemini-3.6-flash").conversation(system, tools)
+    conv = get_chat_model("claude").conversation(system, tools)   # or "gemini", or a full key
     conv.add_user("pick something")
     turn = conv.step()             # Turn(text, calls=[Call(id, name, args)], usage)
     conv.add_tool_results([(call, result), ...])
+
+Claude: thinking is on by default, so a turn can start with thinking blocks. Send the
+whole assistant content back unchanged (thinking blocks included) with the tool results,
+and put every tool result for a turn into one user message.
 
 Gemini: the model's turn must be sent back exactly as received. Gemini 3 models attach
 "thought signatures" to function-call parts, and multi-step tool use fails without them.
@@ -74,6 +78,44 @@ class GeminiConversation:
         self.history.append({"role": "user", "parts": parts})
 
 
+class AnthropicConversation:
+    """Claude Messages API via the official SDK (needs ai/.venv)."""
+
+    def __init__(self, model: str, system: str, tools):
+        try:
+            import anthropic
+        except ImportError:
+            raise SystemExit("The anthropic provider needs the SDK: run with ai/.venv/bin/python")
+        self.client = anthropic.Anthropic(api_key=require("ANTHROPIC_API_KEY"))
+        self.model, self.system, self.history = model, system, []
+        self.tools = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools]
+
+    def add_user(self, text: str) -> None:
+        self.history.append({"role": "user", "content": text})
+
+    def step(self) -> Turn:
+        res = self.client.messages.create(
+            model=self.model, max_tokens=8192, system=self.system, tools=self.tools,
+            messages=self.history, output_config={"effort": "medium"},
+        )
+        self.history.append({"role": "assistant", "content": res.content})  # verbatim, thinking blocks included
+        calls = [Call(b.id, b.name, dict(b.input)) for b in res.content if b.type == "tool_use"]
+        text = "".join(b.text for b in res.content if b.type == "text")
+        if res.stop_reason == "refusal":
+            text = text or "Sorry, I can't help with that one."
+        usage = {"input": res.usage.input_tokens, "output": res.usage.output_tokens}
+        return Turn(text, calls, usage)
+
+    def add_tool_results(self, results: list[tuple[Call, object]]) -> None:
+        blocks = []
+        for call, result in results:
+            block = {"type": "tool_result", "tool_use_id": call.id, "content": json.dumps(result, default=str)}
+            if isinstance(result, dict) and "error" in result:
+                block["is_error"] = True
+            blocks.append(block)
+        self.history.append({"role": "user", "content": blocks})  # all results in one message
+
+
 class OpenAIConversation:
     """OpenAI Chat Completions format; also spoken by Ollama, Groq, OpenRouter and others."""
 
@@ -112,6 +154,8 @@ class ChatModel:
         return f"{self.provider}/{self.model}"
 
     def conversation(self, system: str, tools):
+        if self.provider == "anthropic":
+            return AnthropicConversation(self.model, system, tools)
         if self.provider == "gemini":
             return GeminiConversation(self.model, system, tools)
         if self.provider == "openai":
@@ -119,15 +163,12 @@ class ChatModel:
         if self.provider == "ollama":
             host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
             return OpenAIConversation(self.model, system, tools, f"{host}/v1", None)
-        raise SystemExit(f"Unknown provider {self.provider!r} (have: gemini, openai, ollama)")
+        raise SystemExit(f"Unknown provider {self.provider!r} (have: anthropic, gemini, openai, ollama)")
 
 
-DEFAULTS = {"gemini": "gemini-3.6-flash", "openai": "gpt-5-mini", "ollama": "qwen3:8b"}
+def get_chat_model(spec: str | None = None) -> ChatModel:
+    """A short name ('claude', 'gemini'), a 'provider/model' key, or None for LLM_AGENT / LLM."""
+    from llm import model_spec, resolve
 
-
-def get_chat_model(key: str | None = None) -> ChatModel:
-    if key:
-        provider, _, model = key.partition("/")
-    else:
-        provider, model = os.environ.get("LLM_PROVIDER", "gemini"), os.environ.get("LLM_MODEL", "")
-    return ChatModel(provider, model or DEFAULTS.get(provider, ""))
+    provider, _, model = resolve(spec or model_spec("agent")).partition("/")
+    return ChatModel(provider, model)

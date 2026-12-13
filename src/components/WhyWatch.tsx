@@ -7,7 +7,7 @@ import type { Source, WhyWatch as Answer } from "@/lib/ai/whyWatch";
 type State =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "done"; answer: Answer; sources: Source[] }
+  | { status: "done"; answer: Answer; sources: Source[]; model?: string }
   | { status: "error"; message: string };
 
 // On demand, not on open: each answer is a model call, and free tiers are small.
@@ -19,7 +19,7 @@ export function WhyWatch({ titleId }: { titleId: string }) {
     const res = await fetch("/api/ai/why", { method: "POST", body: JSON.stringify({ titleId, refresh }) })
       .then((r) => r.json())
       .catch(() => ({ error: "Couldn't reach the server" }));
-    setState(res.answer ? { status: "done", answer: res.answer, sources: res.sources } : { status: "error", message: res.error });
+    setState(res.answer ? { status: "done", answer: res.answer, sources: res.sources, model: res.model } : { status: "error", message: res.error });
   }
 
   if (state.status === "idle") {
@@ -77,7 +77,9 @@ export function WhyWatch({ titleId }: { titleId: string }) {
         </p>
       )}
       <div className="mt-3 flex items-center justify-between text-[11px] text-faint">
-        <span>Written by AI from the sources shown. It can be wrong.</span>
+        <span>
+          Written by {state.model ? state.model.split("/").pop() : "AI"} from the sources shown. It can be wrong.
+        </span>
         <button className="flex items-center gap-1 text-accent" onClick={() => load(true)} aria-label="Write it again">
           <RefreshCw className="h-3 w-3" /> Again
         </button>

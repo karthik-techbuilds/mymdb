@@ -1,9 +1,9 @@
 """Score the mood tagger against moods people actually chose.
 
-    python3 ai/eval_moods.py                       # prompt as shipped (shots from the JSON)
-    python3 ai/eval_moods.py --shots 0 3 8         # compare zero-shot with few-shot
-    python3 ai/eval_moods.py --model ollama/qwen3:8b --limit 40
-    python3 ai/eval_moods.py --verbose             # every miss, to see what it gets wrong
+    ai/.venv/bin/python ai/eval_moods.py                    # prompt as shipped (shots from the JSON)
+    ai/.venv/bin/python ai/eval_moods.py --shots 0 3 8      # compare zero-shot with few-shot
+    ai/.venv/bin/python ai/eval_moods.py --models claude gemini   # compare models: quality and cost
+    ai/.venv/bin/python ai/eval_moods.py --verbose          # every miss, to see what it gets wrong
 
 Ground truth: every recommendation that has both a note and moods. Its moods were picked
 by the person who wrote it, so they're the labels; the tagger sees the same title and
@@ -34,7 +34,7 @@ from collections import Counter
 from pathlib import Path
 
 import db
-from llm import get_llm
+from llm import cost_usd, fmt_cost, get_llm
 
 SPEC = json.loads((Path(__file__).resolve().parent.parent / "src/lib/ai/prompts/mood_tagger.json").read_text())
 LABELS = list(SPEC["moods"])
@@ -93,9 +93,12 @@ def build_prompt(case: dict, pool: list[dict], shots: int) -> tuple[str, str]:
     return system, fill(SPEC["user"], title=clean(case["title"]), note=clean(case["note"].strip()))
 
 
-def predict(llm, case: dict, pool: list[dict], shots: int) -> list[str]:
+def predict(llm, case: dict, pool: list[dict], shots: int, usage: Counter) -> list[str]:
     system, prompt = build_prompt(case, pool, shots)
-    data, _ = llm.generate_json(system, prompt, SCHEMA)
+    data, u = llm.generate_json(system, prompt, SCHEMA)
+    usage["input"] += u.get("input_tokens") or 0
+    usage["output"] += u.get("output_tokens") or 0
+    usage["calls"] += 1
     seen: list[str] = []
     for m in data.get("moods", []):
         if m.get("mood") in LABELS and m["mood"] not in seen:
@@ -103,7 +106,7 @@ def predict(llm, case: dict, pool: list[dict], shots: int) -> list[str]:
     return seen[: SPEC["max_moods"]]
 
 
-def report(name: str, pairs: list[tuple[set[str], set[str]]], per_mood: bool = False) -> None:
+def report(name: str, pairs: list[tuple[set[str], set[str]]], per_mood: bool = False, cost: str = "") -> None:
     tp = sum(len(p & t) for p, t in pairs)
     fp = sum(len(p - t) for p, t in pairs)
     fn = sum(len(t - p) for p, t in pairs)
@@ -111,7 +114,7 @@ def report(name: str, pairs: list[tuple[set[str], set[str]]], per_mood: bool = F
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     exact = sum(p == t for p, t in pairs) / len(pairs)
-    print(f"  {name:<22} P {precision:.2f}  R {recall:.2f}  F1 {f1:.2f}  exact {exact:.2f}")
+    print(f"  {name:<22} P {precision:.2f}  R {recall:.2f}  F1 {f1:.2f}  exact {exact:.2f}  {cost}".rstrip())
     if per_mood:
         print(f"    {'mood':<18} {'P':>5} {'R':>5} {'n':>4}")
         for label in LABELS:
@@ -126,7 +129,8 @@ def report(name: str, pairs: list[tuple[set[str], set[str]]], per_mood: bool = F
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", help="provider/model (default: from LLM_* environment)")
+    ap.add_argument("--models", nargs="*", default=[None],
+                    help="names from models.json (claude, gemini, ...) or provider/model keys (default: LLM_MOODS, then LLM)")
     ap.add_argument("--shots", type=int, nargs="*", help=f"few-shot counts to compare (default: {SPEC['shots']})")
     ap.add_argument("--limit", type=int, default=50, help="max recommendations to grade")
     ap.add_argument("--seed", type=int, default=7, help="shuffle seed for which examples are shown")
@@ -140,20 +144,24 @@ def main() -> None:
     pool = cases[:]
     random.Random(args.seed).shuffle(pool)
 
-    llm = get_llm(args.model)
-    print(f"{len(graded)} recommendations, prompt v{SPEC['version']}, {llm.key}\n")
-
+    print(f"{len(graded)} recommendations, prompt v{SPEC['version']}\n")
     common = [m for m, _ in Counter(m for c in cases for m in c["moods"]).most_common(2)]
     report(f"baseline ({', '.join(common)})", [(set(common), set(c["moods"])) for c in graded])
 
-    for shots in args.shots if args.shots is not None else [SPEC["shots"]]:
-        pairs = []
-        for c in graded:
-            predicted = predict(llm, c, pool, shots)
-            pairs.append((set(predicted), set(c["moods"])))
-            if args.verbose and set(predicted) != set(c["moods"]):
-                print(f"    {c['title'].splitlines()[0]}\n      note: {c['note']}\n      chose: {c['moods']}  suggested: {predicted}")
-        report(f"{shots}-shot", pairs, per_mood=args.verbose)
+    for spec in args.models:
+        llm = get_llm(spec, feature="moods")
+        print(f"\n{llm.key}")
+        for shots in args.shots if args.shots is not None else [SPEC["shots"]]:
+            pairs, usage = [], Counter()
+            for c in graded:
+                predicted = predict(llm, c, pool, shots, usage)
+                pairs.append((set(predicted), set(c["moods"])))
+                if args.verbose and set(predicted) != set(c["moods"]):
+                    print(f"    {c['title'].splitlines()[0]}\n      note: {c['note']}\n      chose: {c['moods']}  suggested: {predicted}")
+            per_call = (usage["input"] + usage["output"]) / max(usage["calls"], 1)
+            cost = cost_usd(llm.key, usage["input"], usage["output"])
+            report(f"{shots}-shot", pairs, per_mood=args.verbose,
+                   cost=f"{per_call:.0f} tok/call  {fmt_cost(cost)} total")
 
 
 if __name__ == "__main__":

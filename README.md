@@ -77,17 +77,30 @@ To switch embedding model, change `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EM
 ### Why would I like this?
 On a title you haven't seen, an AI-written case for watching it, built only from sources you can see: friends' notes and verdicts, TMDB details, and titles you liked that are similar. Every reason shows the sources it came from; reasons citing nothing real are dropped. See [migration 0011](supabase/migrations/0011_why_watch.sql) and [whyWatch.ts](src/lib/ai/whyWatch.ts).
 
-Run migration `0011` (after `0010`). It uses the same `GEMINI_API_KEY`; set `LLM_MODEL` to a current model. Answers are cached per person until their sources change, and saved with those sources, so `python3 ai/judge_why.py` can check how faithful they are.
+Run migration `0011` (after `0010`), and set `ANTHROPIC_API_KEY` locally and on Vercel. Text generation defaults to Claude Haiku 5.5; embeddings stay on Gemini because Claude has no embeddings API. The answer card shows which model wrote it. Answers are cached per person until their sources change, and saved with those sources, so `ai/.venv/bin/python ai/judge_why.py` can check how faithful they are (add `--judge anthropic/claude-sonnet-5-5` for a stronger judge).
 
 ### Mood suggestions
 When recommending, "Suggest" next to Mood asks the LLM to pick moods from the fixed list, based on your note and the title. They arrive pre-selected; you change them as you like. The prompt is in [mood_tagger.json](src/lib/ai/prompts/mood_tagger.json), shared with `python3 ai/eval_moods.py`, which scores it against the moods people actually chose (`--shots 0 3 8` compares zero-shot with few-shot).
+
+#### Switching models (Claude or Gemini)
+Models are named in [models.json](src/lib/ai/models.json) (`claude`, `claude-sonnet`, `gemini`, `gemini-lite`, `gpt`, `local`), with their prices. Pick one with `LLM=gemini`, or per feature with `LLM_WHY_WATCH`, `LLM_MOODS` and `LLM_AGENT`; a full `provider/model` key works too. On Vercel a change applies on the next deploy, and cached answers regenerate because they're keyed by model.
+
+To decide on evidence, compare quality and cost side by side:
+
+```bash
+ai/.venv/bin/python ai/eval_moods.py --models claude gemini        # F1 and cost per model
+ai/.venv/bin/python ai/eval_agent.py --models claude gemini        # pass rate, tokens, cost, speed
+ai/.venv/bin/python ai/judge_why.py --model gemini --judge claude-sonnet   # faithfulness of one writer
+```
+
+The Python scripts use the Claude SDK, so run them with `ai/.venv/bin/python` once the venv below is set up.
 
 ### "Plan tonight" agent
 A chat assistant that picks from your groups and list using tools (pick, search, title details, your history, add to list). It signs in as you, so it sees exactly what you see in the app, and asks before changing anything. Built twice to compare approaches:
 
 ```bash
-python3 ai/agent_manual.py --trace                 # hand-written agent loop, no framework
 python3.14 -m venv ai/.venv && ai/.venv/bin/pip install -r ai/requirements-agents.txt
+ai/.venv/bin/python ai/agent_manual.py --trace     # hand-written agent loop, no framework
 ai/.venv/bin/python ai/agent_langgraph.py --trace  # the same agent in LangGraph
 ai/.venv/bin/python ai/eval_agent.py -v            # scenario evals for both
 ```
