@@ -24,7 +24,12 @@ from typing import Any, Callable
 
 from user_session import UserSession
 
-MOODS = list(json.loads((Path(__file__).resolve().parent.parent / "src/lib/ai/prompts/mood_tagger.json").read_text())["moods"])
+PROMPTS = Path(__file__).resolve().parent.parent / "src/lib/ai/prompts"
+MOODS = list(json.loads((PROMPTS / "mood_tagger.json").read_text())["moods"])
+# Instructions and tool definitions are shared with the app (src/lib/ai/agent/), so evals
+# here test exactly what ships. Only the implementations below are Python-specific.
+SPEC = json.loads((PROMPTS / "plan_agent.json").read_text().replace('"$MOODS"', json.dumps(MOODS)))
+SYSTEM = SPEC["system"]
 
 
 @dataclass(frozen=True)
@@ -159,74 +164,6 @@ def make_tools(s: UserSession, embedder=None) -> list[Tool]:
                                 "updated_at": datetime.now(timezone.utc).isoformat()}, on_conflict="user_id,title_id")
         return {"result": f"{title_id} is now '{status}' on your list."}
 
-    lang = {"type": "string", "description": "ISO 639-1 original-language code, e.g. 'ml' Malayalam, 'hi' Hindi, 'ko' Korean"}
-    return [
-        Tool(
-            "pick_title",
-            "Pick ONE random title the person hasn't seen, from their groups' recommendations and/or their own list, "
-            "matching the filters. Titles more friends recommended come up more often. Use this for 'pick something', "
-            "'what should I watch'. Call again with `exclude` for another option.",
-            {"type": "object", "properties": {
-                "source": {"type": "string", "enum": ["groups", "list", "both"], "description": "where to pick from; default both"},
-                "kind": {"type": "string", "enum": ["movie", "tv", "anime", "animation", "documentary"]},
-                "max_minutes": {"type": "integer", "description": "maximum film length in minutes (films only)"},
-                "max_seasons": {"type": "integer", "description": "maximum number of seasons (series only)"},
-                "language": lang,
-                "genre": {"type": "string", "description": "TMDB genre name, e.g. 'Thriller', 'Comedy', 'Drama'"},
-                "mood": {"type": "string", "enum": MOODS, "description": "only matches titles friends tagged with it"},
-                "rewatch": {"type": "string", "enum": ["no", "also", "only"], "description": "include titles they liked before"},
-                "exclude": {"type": "array", "items": {"type": "string"}, "description": "title_ids already offered"},
-            }},
-            pick_title,
-        ),
-        Tool(
-            "search_library",
-            "Search the person's groups and list by description or words, e.g. 'slow quiet romance' or 'heist'. "
-            "Use when they describe what they want rather than asking for a random pick. Returns up to 5 matches.",
-            {"type": "object", "properties": {
-                "query": {"type": "string"},
-                "kind": {"type": "string", "enum": ["movie", "tv"]},
-                "language": lang,
-                "max_minutes": {"type": "integer"},
-            }, "required": ["query"]},
-            search_library,
-        ),
-        Tool(
-            "title_details",
-            "Full details of one title: overview, length, where to stream in India, what friends said about it, "
-            "and the person's own status. Use before recommending a title, to explain why.",
-            {"type": "object", "properties": {"title_id": {"type": "string", "description": "like 'movie:123' or 'tv:456'"}},
-             "required": ["title_id"]},
-            title_details,
-        ),
-        Tool(
-            "my_history",
-            "What the person watched, liked, disliked, is watching or saved recently, newest first. "
-            "Use to understand their taste or avoid repeating something.",
-            {"type": "object", "properties": {"limit": {"type": "integer", "description": "default 15, max 40"}}},
-            my_history,
-        ),
-        Tool(
-            "set_status",
-            "Add a title to the person's list ('watchlist') or mark that they started it ('watching'). "
-            "CHANGES their data: only when they ask for it.",
-            {"type": "object", "properties": {
-                "title_id": {"type": "string"},
-                "status": {"type": "string", "enum": ["watchlist", "watching"]},
-            }, "required": ["title_id", "status"]},
-            set_status,
-            writes=True,
-        ),
-    ]
+    impl = {f.__name__: f for f in (pick_title, search_library, title_details, my_history, set_status)}
+    return [Tool(t["name"], t["description"], t["parameters"], impl[t["name"]], t.get("writes", False)) for t in SPEC["tools"]]
 
-
-SYSTEM = """You are MyMDb's "plan tonight" assistant. You help one person choose what to watch, using only
-titles from their friends' recommendations and their own list, which you reach through tools.
-
-- Use tools to find titles. Never suggest a title that no tool returned, and never invent details about one.
-- Turn what they say into filters: "under 2 hours" -> max_minutes 120, "Malayalam" -> language "ml",
-  "a series" -> kind "tv", "something light" -> mood "feel_good" or "comfort" (if nothing matches, retry without mood).
-- Offer one or two good options, not a long list. For each: one line on why, its length, and where to stream it in India.
-  Quote what a friend said when there is something.
-- Only change their list when they ask; the app will ask them to confirm.
-- Be brief and warm. Reply in plain text, no markdown tables."""
