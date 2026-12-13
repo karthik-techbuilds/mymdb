@@ -3,6 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { suggestMoods } from "@/lib/ai/moodTagger";
 import { TITLE_ID_RE } from "@/lib/types";
 
+// A model call can outlast Vercel's default 10s on a cold start.
+export const maxDuration = 60;
+
 // Mood suggestions for a recommendation being written. The person confirms or edits them.
 export async function POST(request: NextRequest) {
   const supabase = await createClient();

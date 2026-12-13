@@ -147,6 +147,9 @@ async function gemini(model: string, apiKey: string, req: LlmRequest): Promise<R
         temperature: req.temperature ?? 0.4,
         responseMimeType: "application/json",
         responseJsonSchema: req.schema,
+        // Short, schema-bound answers don't need much reasoning, and Gemini 3's default
+        // (high) thinking added seconds per call. Same idea as Claude's effort "low".
+        thinkingConfig: { thinkingLevel: "low" },
       },
     },
   );

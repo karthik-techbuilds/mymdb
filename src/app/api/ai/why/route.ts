@@ -3,6 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { NotConfigured, whyWatch } from "@/lib/ai/whyWatch";
 import { TITLE_ID_RE } from "@/lib/types";
 
+// A model call can outlast Vercel's default 10s on a cold start.
+export const maxDuration = 60;
+
 // A short, cited case for watching one title, from what this person's friends said,
 // what they themselves liked, and TMDB. Cached per person until the sources change.
 export async function POST(request: NextRequest) {

@@ -17,7 +17,7 @@ export function WhyWatch({ titleId }: { titleId: string }) {
   async function load(refresh = false) {
     setState({ status: "loading" });
     const res = await fetch("/api/ai/why", { method: "POST", body: JSON.stringify({ titleId, refresh }) })
-      .then((r) => r.json())
+      .then((r) => r.json().catch(() => ({ error: r.status === 504 ? "That took too long" : "Something went wrong" })))
       .catch(() => ({ error: "Couldn't reach the server" }));
     setState(res.answer ? { status: "done", answer: res.answer, sources: res.sources, model: res.model } : { status: "error", message: res.error });
   }
