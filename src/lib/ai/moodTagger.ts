@@ -43,8 +43,8 @@ const clean = (s: string) => s.replace(/<\/?(title|note|example)\b[^>]*>/gi, "")
 export type MoodSuggestion = { mood: string; evidence: string };
 
 export async function suggestMoods(supabase: SupabaseClient, titleId: string, note: string): Promise<MoodSuggestion[]> {
-  const llm = getLlm();
-  if (!llm) throw new Error("No LLM is configured (set GEMINI_API_KEY)");
+  const llm = getLlm("moods");
+  if (!llm) throw new Error("No LLM is configured (set the API key for the model chosen by LLM in .env.example)");
 
   const { data: doc } = await supabase.from("search_docs").select("content").eq("doc_key", `title:${titleId}`).maybeSingle();
   const title = doc?.content as string | undefined;

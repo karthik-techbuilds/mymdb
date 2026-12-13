@@ -1,5 +1,8 @@
-# Stage 4+ frameworks. The stage 1-3 scripts need none of these.
+# The Claude provider (any script) and the stage 4+ frameworks. With Gemini, OpenAI or
+# Ollama, the stage 1-3 scripts need none of these.
 #   python3.14 -m venv ai/.venv && ai/.venv/bin/pip install -r ai/requirements-agents.txt
+anthropic
 langgraph
+langchain-anthropic
 langchain-google-genai
 langchain-openai

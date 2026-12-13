@@ -1,7 +1,8 @@
 """Grade "Why watch this?" answers with an LLM judge.
 
     python3 ai/judge_why.py                                  # judge the latest 30 answers
-    python3 ai/judge_why.py --judge gemini/gemini-3.8-flash  # a different (ideally stronger) judge
+    ai/.venv/bin/python ai/judge_why.py --judge claude-sonnet    # a different (ideally stronger) judge
+    ai/.venv/bin/python ai/judge_why.py --model gemini           # only answers Gemini wrote
     python3 ai/judge_why.py --prompt-version 2 --limit 100   # only answers from one prompt version
     python3 ai/judge_why.py --verbose                        # show every claim the judge rejected
 
@@ -27,11 +28,12 @@ the numbers, and use a different model as judge than the one that wrote the answ
 from __future__ import annotations
 
 import argparse
+import urllib.parse
 import statistics
 from collections import Counter
 
 import db
-from llm import get_llm
+from llm import cost_usd, fmt_cost, get_llm, resolve
 
 JUDGE_SYSTEM = """You check whether a claim is supported by the sources given for it.
 Answer "yes" if everything in the claim is stated in or directly follows from the sources,
@@ -55,9 +57,9 @@ def judge_claim(judge, claim: str, sources: list[dict]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--judge", help="judge model, provider/model (default: from LLM_* environment)")
+    ap.add_argument("--judge", help="judge model: a name from models.json or provider/model (default: LLM)")
     ap.add_argument("--prompt-version", type=int)
-    ap.add_argument("--model", help="only answers written by this model key")
+    ap.add_argument("--model", help="only answers written by this model (name or provider/model)")
     ap.add_argument("--limit", type=int, default=30)
     ap.add_argument("--verbose", "-v", action="store_true")
     args = ap.parse_args()
@@ -66,7 +68,7 @@ def main() -> None:
     if args.prompt_version is not None:
         query += f"&prompt_version=eq.{args.prompt_version}"
     if args.model:
-        query += f"&model=eq.{args.model}"
+        query += "&model=eq." + urllib.parse.quote(resolve(args.model), safe="")
     rows = db.select("why_watch_answers", query)
     if not rows:
         raise SystemExit("No answers yet. Open a few titles in the app and tap 'Why would I like this?'.")
@@ -112,6 +114,9 @@ def main() -> None:
     if reasons_total:
         print(f"  friend-cited   {friend_cited / reasons_total:.0%} of reasons")
     print(f"  tokens/answer  {statistics.mean(tokens):.0f}")
+    costs = [cost_usd(r["model"], r["input_tokens"], r["output_tokens"]) for r in rows]
+    if all(c is not None for c in costs):
+        print(f"  cost/answer    ~{fmt_cost(statistics.mean(costs))} (estimated, writer's model)")
     if latency:
         print(f"  latency        p50 {latency[len(latency) // 2]} ms, max {latency[-1]} ms")
 

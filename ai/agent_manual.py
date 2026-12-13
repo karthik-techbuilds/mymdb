@@ -26,6 +26,7 @@ from typing import Callable
 
 from agent_models import get_chat_model
 from agent_tools import SYSTEM, Tool, default_embedder, make_tools
+from llm import cost_usd, fmt_cost
 
 MAX_STEPS = 8  # model calls per question; stops runaway loops (and runaway bills)
 
@@ -36,8 +37,18 @@ class Run:
     answer: str = ""
     calls: list[dict] = field(default_factory=list)  # {"tool", "args", "result", "approved"}
     steps: int = 0
-    tokens: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
     seconds: float = 0.0
+    model: str = ""
+
+    @property
+    def tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    @property
+    def cost(self) -> float | None:
+        return cost_usd(self.model, self.input_tokens, self.output_tokens)
 
 
 def ask_person(tool: Tool, args: dict) -> bool:
@@ -53,12 +64,13 @@ class ManualAgent:
         self.conv = self.model.conversation(SYSTEM, tools)  # keeps memory across questions
 
     def ask(self, question: str) -> Run:
-        run, started = Run(), time.time()
+        run, started = Run(model=self.model.key), time.time()
         self.conv.add_user(question)
         for _ in range(MAX_STEPS):
             turn = self.conv.step()
             run.steps += 1
-            run.tokens += turn.usage.get("input", 0) + turn.usage.get("output", 0)
+            run.input_tokens += turn.usage.get("input", 0)
+            run.output_tokens += turn.usage.get("output", 0)
             if not turn.calls:
                 run.answer = turn.text.strip()
                 break
@@ -94,7 +106,7 @@ def build(model_key=None, trace=False, confirm=ask_person, session=None) -> Manu
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("question", nargs="?")
-    ap.add_argument("--model", help="provider/model (default: LLM_* environment)")
+    ap.add_argument("--model", help="claude, gemini, ... or provider/model (default: LLM_AGENT, then LLM)")
     ap.add_argument("--trace", action="store_true", help="print every tool call")
     args = ap.parse_args()
 
@@ -107,7 +119,7 @@ def main() -> None:
         run = agent.ask(q)
         print(f"\nassistant: {run.answer}\n")
         if args.trace:
-            print(f"  [{run.steps} model calls, {len(run.calls)} tool calls, {run.tokens} tokens, {run.seconds:.1f}s]\n")
+            print(f"  [{run.steps} model calls, {len(run.calls)} tool calls, {run.tokens} tokens, ~{fmt_cost(run.cost)}, {run.seconds:.1f}s]\n")
 
 
 if __name__ == "__main__":
