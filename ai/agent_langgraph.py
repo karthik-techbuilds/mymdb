@@ -43,7 +43,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import Command, interrupt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agent_manual import MAX_STEPS, Run  # noqa: E402
+from agent_manual import MAX_STEPS, MAX_TOOL_CALLS, OVER_BUDGET, Run  # noqa: E402
 from agent_tools import SYSTEM, Tool, default_embedder, make_tools  # noqa: E402
 from llm import fmt_cost  # noqa: E402
 
@@ -101,6 +101,10 @@ def build_graph(tools: list[Tool], model, checkpointer=None):
 
     def run_tools(state: State):
         approvals = state.get("approvals") or {}
+        # Read-tool results since the person's latest message: this question's budget so far.
+        last_human = max(i for i, m in enumerate(state["messages"]) if isinstance(m, HumanMessage))
+        used = sum(isinstance(m, ToolMessage) and not getattr(by_name.get(m.name), "writes", False)
+                   for m in state["messages"][last_human + 1:])
         out = []
         for c in state["messages"][-1].tool_calls:
             tool = by_name.get(c["name"])
@@ -108,8 +112,11 @@ def build_graph(tools: list[Tool], model, checkpointer=None):
                 result = {"error": f"Unknown tool {c['name']!r}. Available: {', '.join(by_name)}"}
             elif tool.writes and not approvals.get(c["id"]):
                 result = {"error": "The person declined. Don't retry; ask what they'd like instead."}
+            elif not tool.writes and used >= MAX_TOOL_CALLS:
+                result = OVER_BUDGET
             else:
                 result = tool.call(c["args"])
+                used += not tool.writes
             out.append(ToolMessage(json.dumps(result, default=str), tool_call_id=c["id"], name=c["name"]))
         return {"messages": out, "approvals": {}}
 

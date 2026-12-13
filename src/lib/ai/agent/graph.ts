@@ -1,5 +1,5 @@
 import "server-only";
-import { AIMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { Annotation, END, interrupt, MessagesAnnotation, START, StateGraph } from "@langchain/langgraph";
@@ -21,6 +21,9 @@ import type { RunTool } from "./tools";
 // before interrupt() (an earlier write) would run twice.
 
 export const MAX_STEPS = 8; // model calls per question; recursion limit below is ~3 nodes per step
+// Tool calls per question. Models (Gemini especially) keep searching after they have a good
+// answer; past this, tools refuse and tell the model to answer, which caps cost and waiting.
+export const MAX_TOOL_CALLS = 5;
 
 export const State = Annotation.Root({
   ...MessagesAnnotation.spec,
@@ -31,6 +34,7 @@ export const State = Annotation.Root({
 export type PendingWrite = { id: string; tool: string; args: Record<string, unknown> };
 
 const DECLINED = { error: "The person declined. Don't retry; ask what they'd like instead." };
+const OVER_BUDGET = { error: "Tool budget for this question is used up. Answer now with what you already found." };
 
 export function buildGraph(model: BaseChatModel, runTool: RunTool, checkpointer: BaseCheckpointSaver) {
   // Same definitions for every provider, in the OpenAI function format LangChain converts.
@@ -64,9 +68,17 @@ export function buildGraph(model: BaseChatModel, runTool: RunTool, checkpointer:
   }
 
   async function tools(state: typeof State.State) {
+    // Read-tool results since the person's latest message: this question's budget so far.
+    const lastHuman = state.messages.findLastIndex((m) => HumanMessage.isInstance(m));
+    let used = state.messages
+      .slice(lastHuman + 1)
+      .filter((m) => ToolMessage.isInstance(m) && !WRITES.has(m.name ?? "")).length;
     const out = await Promise.all(
       lastCalls(state).map(async (c) => {
-        const result = WRITES.has(c.name) && !state.approvals[c.id ?? ""] ? DECLINED : await runTool(c.name, c.args);
+        const declined = WRITES.has(c.name) && !state.approvals[c.id ?? ""];
+        // Writes the person approved always run; reads beyond the budget don't.
+        const over = !WRITES.has(c.name) && used++ >= MAX_TOOL_CALLS;
+        const result = declined ? DECLINED : over ? OVER_BUDGET : await runTool(c.name, c.args);
         return new ToolMessage({ content: JSON.stringify(result), tool_call_id: c.id ?? "", name: c.name });
       }),
     );
