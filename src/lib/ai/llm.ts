@@ -8,7 +8,7 @@ import MODELS from "./models.json";
 //
 //   LLM=claude            a short name from models.json (claude, claude-sonnet, gemini,
 //                         gemini-lite, gpt) or a full key like gemini/gemini-3.6-flash
-//   LLM_WHY_WATCH=gemini  per-feature overrides (also LLM_MOODS); unset = use LLM
+//   LLM_WHY_WATCH=gemini  per-feature overrides (also LLM_MOODS, LLM_AGENT); unset = use LLM
 //   ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY for whichever providers you use
 //
 // (Older LLM_PROVIDER / LLM_MODEL still work when LLM is unset.) On Vercel, changing a
@@ -31,7 +31,7 @@ export type LlmResult = {
   costUsd: number | null; // estimate from models.json prices; null when unknown
   latencyMs: number;
 };
-export type Feature = "why_watch" | "moods";
+export type Feature = "why_watch" | "moods" | "agent";
 
 type Raw = { text: string; inputTokens?: number; outputTokens?: number };
 type ProviderFn = (model: string, apiKey: string, req: LlmRequest) => Promise<Raw>;
@@ -65,6 +65,11 @@ function modelSpec(feature?: Feature): string {
   return MODELS.default;
 }
 
+// The "provider/model" key a feature is set to use.
+export function modelKeyFor(feature?: Feature): string {
+  return resolveModel(modelSpec(feature));
+}
+
 export function estimateCost(key: string, inputTokens: number | null, outputTokens: number | null): number | null {
   const price = Object.values(NAMED).find((m) => m.key === key);
   if (price?.input == null || price.output == null || inputTokens == null || outputTokens == null) return null;
@@ -78,7 +83,7 @@ export interface Llm {
 
 // The model for a feature, or null when its provider's API key isn't set.
 export function getLlm(feature?: Feature): Llm | null {
-  const key = resolveModel(modelSpec(feature));
+  const key = modelKeyFor(feature);
   const slash = key.indexOf("/");
   const provider = key.slice(0, slash);
   const model = key.slice(slash + 1);

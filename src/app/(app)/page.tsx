@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- TMDB serves sized images */
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Dices, RotateCcw, Search, SlidersHorizontal, Timer, Tv } from "lucide-react";
+import { Bookmark, Dices, MessageCircle, RotateCcw, Search, SlidersHorizontal, Timer, Tv } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { backdropUrl, posterUrl } from "@/lib/format";
 import { useLibrary, type LibRec } from "@/lib/useLibrary";
@@ -202,6 +202,12 @@ export default function HomePage() {
           className="mt-2 flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-muted hover:text-text"
         >
           <SlidersHorizontal className="h-4 w-4" /> Mood, language, length and more
+        </Link>
+        <Link
+          href="/plan"
+          className="flex min-h-11 items-center justify-center gap-2 border-t border-line pt-2 text-sm font-medium text-accent"
+        >
+          <MessageCircle className="h-4 w-4" /> Or just ask: &ldquo;something light under 2 hours&rdquo;
         </Link>
       </div>
 

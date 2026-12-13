@@ -1,0 +1,43 @@
+import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+
+// Turns the agent's message history into what the chat shows: the person's questions,
+// the assistant's answers, and the titles the tools found along the way (as cards).
+
+export type TitleRef = { id: string; title: string };
+export type ChatItem = { role: "user" | "assistant"; text: string; titles?: TitleRef[] };
+
+export function titlesFromToolResult(content: unknown): TitleRef[] {
+  let data: unknown;
+  try {
+    data = typeof content === "string" ? JSON.parse(content) : content;
+  } catch {
+    return [];
+  }
+  const items = Array.isArray(data) ? data : [data];
+  return items.flatMap((i) =>
+    i && typeof i === "object" && "title_id" in i && "title" in i ? [{ id: String(i.title_id), title: String(i.title) }] : [],
+  );
+}
+
+// Only titles the answer actually names become cards, so a search's other hits don't clutter it.
+export function titlesNamedIn(text: string, found: TitleRef[]): TitleRef[] {
+  const lower = text.toLowerCase();
+  const seen = new Set<string>();
+  return found.filter((t) => lower.includes(t.title.toLowerCase()) && !seen.has(t.id) && !!seen.add(t.id));
+}
+
+export function toTranscript(messages: BaseMessage[]): ChatItem[] {
+  const items: ChatItem[] = [];
+  let found: TitleRef[] = [];
+  for (const m of messages) {
+    if (HumanMessage.isInstance(m)) {
+      items.push({ role: "user", text: m.text });
+      found = [];
+    } else if (ToolMessage.isInstance(m)) {
+      found.push(...titlesFromToolResult(m.content));
+    } else if (AIMessage.isInstance(m) && !m.tool_calls?.length && m.text.trim()) {
+      items.push({ role: "assistant", text: m.text.trim(), titles: titlesNamedIn(m.text, found) });
+    }
+  }
+  return items;
+}
