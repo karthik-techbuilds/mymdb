@@ -32,6 +32,15 @@ function summary(f: Film) {
     : { ...base, minutes: f.runtime };
 }
 
+// Friends' notes and verdicts from why_watch_sources rows, optionally capped for list results.
+function friendsSay(rows: unknown, max = Infinity, chars = Infinity): string[] {
+  type Src = { kind: string; label: string; content: string };
+  return ((rows ?? []) as Src[])
+    .filter((s) => s.kind === "note" || s.kind === "verdict")
+    .slice(0, max)
+    .map((s) => `${s.label}: ${s.content.length > chars ? s.content.slice(0, chars) + "…" : s.content}`);
+}
+
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -41,24 +50,89 @@ export function makeTools(supabase: SupabaseClient, userId: string) {
     return (data as Film | null) ?? null;
   }
 
+  // Titles as the model needs them to recommend: the summary, what friends said and the
+  // person's own status. Returned by pick_title and search_library directly, so the model
+  // can answer from one call instead of a title_details round per title (each round is a
+  // model call, several seconds).
+  async function withNotes(ids: string[]) {
+    const [{ data: films }, { data: mine }, notes] = await Promise.all([
+      supabase.from("films").select("*").in("id", ids),
+      supabase.from("user_films").select("title_id, status, reaction").eq("user_id", userId).in("title_id", ids),
+      Promise.all(ids.map((id) => supabase.rpc("why_watch_sources", { p_title_id: id, p_model: null }))),
+    ]);
+    const byId = new Map(((films ?? []) as Film[]).map((f) => [f.id, f]));
+    const status = new Map(((mine ?? []) as { title_id: string; status: string; reaction: number | null }[]).map((m) => [m.title_id, m]));
+    return ids.flatMap((id, i) => {
+      const f = byId.get(id);
+      if (!f) return [];
+      const m = status.get(id);
+      return [{
+        ...summary(f),
+        friends_say: friendsSay(notes[i].data, 3, 200),
+        my_status: m ? { status: m.status, reaction: m.reaction } : null,
+      }];
+    });
+  }
+
   const impl: Record<string, (a: Args) => Promise<ToolResult>> = {
     async pick_title(a) {
       const kind = str(a.kind);
-      const { data: titleId, error } = await supabase.rpc("pick_film", {
-        p_source: str(a.source) ?? "both",
-        p_kind: kind,
-        p_max_runtime: kind === "tv" ? null : int(a.max_minutes),
-        p_max_seasons: kind === "movie" ? null : int(a.max_seasons),
-        p_language: str(a.language),
-        p_genre: str(a.genre),
-        p_mood: str(a.mood),
-        p_exclude: Array.isArray(a.exclude) ? a.exclude.filter((x): x is string => typeof x === "string") : [],
-        p_rewatch: str(a.rewatch) ?? "no",
-      });
-      if (error) throw error;
-      if (!titleId) return { result: "Nothing matches these filters. Try loosening one (mood and genre are the strictest)." };
-      const f = await film(titleId as string);
-      return f ? summary(f) : { error: `${titleId} not found` };
+      const count = Math.min(Math.max(int(a.count) ?? 2, 1), 3);
+      const exclude = Array.isArray(a.exclude) ? a.exclude.filter((x): x is string => typeof x === "string") : [];
+      const asked = {
+        mood: str(a.mood),
+        genre: str(a.genre),
+        maxRuntime: kind === "tv" ? null : int(a.max_minutes),
+        maxSeasons: kind === "movie" ? null : int(a.max_seasons),
+        rewatch: str(a.rewatch) ?? "no",
+      };
+
+      // One draw per option, each excluding the ones before, so the model gets its options
+      // in one call instead of one model round per pick.
+      async function draw(f: typeof asked): Promise<string[]> {
+        const ids: string[] = [];
+        for (let i = 0; i < count; i++) {
+          const { data: titleId, error } = await supabase.rpc("pick_film", {
+            p_source: str(a.source) ?? "both",
+            p_kind: kind,
+            p_max_runtime: f.maxRuntime,
+            p_max_seasons: f.maxSeasons,
+            p_language: str(a.language),
+            p_genre: f.genre,
+            p_mood: f.mood,
+            p_exclude: [...exclude, ...ids],
+            p_rewatch: f.rewatch,
+          });
+          if (error) throw error;
+          if (!titleId) break;
+          ids.push(titleId as string);
+        }
+        return ids;
+      }
+
+      // Nothing fits? Loosen the softer filters here, one at a time, rather than leave the
+      // model to retry (each retry is another model round). Language and kind stay: those
+      // are what the person asked for. Say what was loosened so the answer can be honest.
+      const steps: [string, Partial<typeof asked>][] = [
+        ["mood", { mood: null }],
+        ["genre", { genre: null }],
+        ["length", { maxRuntime: null, maxSeasons: null }],
+        ["include titles they've seen", { rewatch: "also" }],
+      ];
+      let filters = asked;
+      const relaxed: string[] = [];
+      let ids = await draw(filters);
+      for (const [label, change] of steps) {
+        if (ids.length) break;
+        const next = { ...filters, ...change };
+        if (JSON.stringify(next) === JSON.stringify(filters)) continue; // that filter wasn't set
+        filters = next;
+        relaxed.push(label);
+        ids = await draw(filters);
+      }
+      if (!ids.length) return { result: "Nothing matches, even with mood, genre, length and rewatches relaxed. Try search_library or another language or kind." };
+      const titles = await withNotes(ids);
+      return relaxed.length ? { note: `Nothing matched every filter, so these relax: ${relaxed.join(", ")}. Tell the person.`, titles } : titles;
     },
 
     async search_library(a) {
@@ -74,12 +148,7 @@ export function makeTools(supabase: SupabaseClient, userId: string) {
         },
       });
       if (!hits.length) return { result: "No titles in your groups or list match that." };
-      const { data } = await supabase.from("films").select("*").in("id", hits.map((h) => h.titleId));
-      const byId = new Map(((data ?? []) as Film[]).map((f) => [f.id, f]));
-      return hits.flatMap((h) => {
-        const f = byId.get(h.titleId);
-        return f ? [{ ...summary(f), matched_friend_note: h.bestNote }] : [];
-      });
+      return withNotes(hits.map((h) => h.titleId));
     },
 
     async title_details(a) {
@@ -90,14 +159,11 @@ export function makeTools(supabase: SupabaseClient, userId: string) {
         supabase.rpc("why_watch_sources", { p_title_id: titleId, p_model: null }),
         supabase.from("user_films").select("status, reaction").eq("user_id", userId).eq("title_id", titleId).maybeSingle(),
       ]);
-      type Src = { kind: string; label: string; content: string };
       return {
         ...summary(f),
         overview: f.overview,
         tagline: f.tagline,
-        friends_say: ((sources ?? []) as Src[])
-          .filter((s) => s.kind === "note" || s.kind === "verdict")
-          .map((s) => `${s.label}: ${s.content}`),
+        friends_say: friendsSay(sources),
         my_status: mine ?? null,
       };
     },

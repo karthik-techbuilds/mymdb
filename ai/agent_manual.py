@@ -29,7 +29,7 @@ from agent_tools import SYSTEM, Tool, default_embedder, make_tools
 from llm import cost_usd, fmt_cost
 
 MAX_STEPS = 8  # model calls per question; stops runaway loops (and runaway bills)
-MAX_TOOL_CALLS = 5  # read-tool calls per question; past this, tools tell the model to answer
+MAX_TOOL_CALLS = 3  # read-tool calls per question; past this, tools tell the model to answer
 OVER_BUDGET = {"error": "Tool budget for this question is used up. Answer now with what you already found."}
 
 

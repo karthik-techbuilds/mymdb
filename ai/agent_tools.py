@@ -84,6 +84,15 @@ def _summary(f: dict) -> dict:
     return out
 
 
+def _friends_say(rows: list[dict], limit: int | None = None, chars: int | None = None) -> list[str]:
+    """Friends' notes and verdicts from why_watch_sources rows, optionally capped."""
+    out = []
+    for x in [r for r in rows if r["kind"] in ("note", "verdict")][:limit]:
+        c = x["content"]
+        out.append(f"{x['label']}: {c[:chars] + '…' if chars and len(c) > chars else c}")
+    return out
+
+
 def _q(value: str) -> str:
     """URL-encode a value from the model so it can't add query parameters."""
     return urllib.parse.quote(str(value), safe="")
@@ -99,16 +108,63 @@ def make_tools(s: UserSession, embedder=None) -> list[Tool]:
         rows = s.select("films", f"select=*&id=eq.{_q(title_id)}")
         return rows[0] if rows else None
 
+    def with_notes(ids: list[str]) -> list[dict]:
+        """Summary + friends' notes + own status, so the model can answer without title_details."""
+        films = {f["id"]: f for f in s.select("films", "select=*&id=" + _q(_in(ids)))}
+        mine = {m["title_id"]: m for m in s.select(
+            "user_films", f"select=title_id,status,reaction&user_id=eq.{s.user_id}&title_id=" + _q(_in(ids)))}
+        out = []
+        for i in ids:
+            if i not in films:
+                continue
+            notes = s.rpc("why_watch_sources", {"p_title_id": i, "p_model": None}) or []
+            m = mine.get(i)
+            out.append({**_summary(films[i]), "friends_say": _friends_say(notes, 3, 200),
+                        "my_status": {"status": m["status"], "reaction": m["reaction"]} if m else None})
+        return out
+
     def pick_title(source="both", kind=None, max_minutes=None, max_seasons=None, language=None, genre=None,
-                   mood=None, rewatch="no", exclude=None):
-        title_id = s.rpc("pick_film", {
-            "p_source": source, "p_kind": kind, "p_max_runtime": max_minutes, "p_max_seasons": max_seasons,
-            "p_language": language, "p_genre": genre, "p_mood": mood, "p_exclude": exclude or [], "p_rewatch": rewatch,
-        })
-        if not title_id:
-            return {"result": "Nothing matches these filters. Try loosening one (mood and genre are the strictest)."}
-        f = film(title_id)
-        return _summary(f) if f else {"error": f"{title_id} not found"}
+                   mood=None, rewatch="no", exclude=None, count=2):
+        count = min(max(int(count or 2), 1), 3)
+        asked = {"mood": mood, "genre": genre, "max_minutes": None if kind == "tv" else max_minutes,
+                 "max_seasons": None if kind == "movie" else max_seasons, "rewatch": rewatch or "no"}
+
+        def draw(f):
+            ids: list[str] = []
+            for _ in range(count):
+                title_id = s.rpc("pick_film", {
+                    "p_source": source, "p_kind": kind, "p_max_runtime": f["max_minutes"],
+                    "p_max_seasons": f["max_seasons"], "p_language": language, "p_genre": f["genre"],
+                    "p_mood": f["mood"], "p_exclude": (exclude or []) + ids, "p_rewatch": f["rewatch"],
+                })
+                if not title_id:
+                    break
+                ids.append(title_id)
+            return ids
+
+        # Same loosening order as the app (src/lib/ai/agent/tools.ts).
+        steps = [("mood", {"mood": None}), ("genre", {"genre": None}),
+                 ("length", {"max_minutes": None, "max_seasons": None}),
+                 ("include titles they've seen", {"rewatch": "also"})]
+        filters, relaxed = asked, []
+        ids = draw(filters)
+        for label, change in steps:
+            if ids:
+                break
+            nxt = {**filters, **change}
+            if nxt == filters:
+                continue
+            filters = nxt
+            relaxed.append(label)
+            ids = draw(filters)
+        if not ids:
+            return {"result": "Nothing matches, even with mood, genre, length and rewatches relaxed. "
+                              "Try search_library or another language or kind."}
+        titles = with_notes(ids)
+        if relaxed:
+            return {"note": f"Nothing matched every filter, so these relax: {', '.join(relaxed)}. Tell the person.",
+                    "titles": titles}
+        return titles
 
     def search_library(query, kind=None, language=None, max_minutes=None):
         vector = embedder.embed([query], "query")[0] if embedder else None
@@ -121,11 +177,7 @@ def make_tools(s: UserSession, embedder=None) -> list[Tool]:
         })
         if not rows:
             return {"result": "No titles in your groups or list match that."}
-        films = {f["id"]: f for f in s.select("films", "select=*&id=" + _q(_in([r["title_id"] for r in rows])))}
-        return [
-            {**_summary(films[r["title_id"]]), "matched_friend_note": r["best_note"]}
-            for r in rows if r["title_id"] in films
-        ]
+        return with_notes([r["title_id"] for r in rows])
 
     def title_details(title_id):
         f = film(title_id)
@@ -137,7 +189,7 @@ def make_tools(s: UserSession, embedder=None) -> list[Tool]:
             **_summary(f),
             "overview": f.get("overview"),
             "tagline": f.get("tagline"),
-            "friends_say": [f"{x['label']}: {x['content']}" for x in sources if x["kind"] in ("note", "verdict")],
+            "friends_say": _friends_say(sources),
             "my_status": mine[0] if mine else None,
         }
 

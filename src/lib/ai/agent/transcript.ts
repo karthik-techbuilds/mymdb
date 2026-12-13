@@ -13,7 +13,9 @@ export function titlesFromToolResult(content: unknown): TitleRef[] {
   } catch {
     return [];
   }
-  const items = Array.isArray(data) ? data : [data];
+  // A list, one title, or {note, titles} when pick_title had to loosen filters.
+  const titles = data && typeof data === "object" && "titles" in data ? (data as { titles: unknown }).titles : data;
+  const items = Array.isArray(titles) ? titles : [titles];
   return items.flatMap((i) =>
     i && typeof i === "object" && "title_id" in i && "title" in i ? [{ id: String(i.title_id), title: String(i.title) }] : [],
   );
