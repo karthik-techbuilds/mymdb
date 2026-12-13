@@ -105,7 +105,9 @@ ai/.venv/bin/python ai/agent_langgraph.py --trace  # the same agent in LangGraph
 ai/.venv/bin/python ai/eval_agent.py -v            # scenario evals for both
 ```
 
-Set `MYMDB_USERNAME` and `MYMDB_PIN` in `.env.local` to skip the sign-in prompt. Tools are in `ai/agent_tools.py`; scenarios in `ai/agent_scenarios.json`.
+Set `MYMDB_USERNAME` and `MYMDB_PIN` in `.env.local` to skip the sign-in prompt.
+
+The same agent runs in the app at `/plan` (LangGraph JS, [src/lib/ai/agent/](src/lib/ai/agent/)), with conversations saved in Postgres (migration `0012`). Its instructions and tools live in [plan_agent.json](src/lib/ai/prompts/plan_agent.json), shared with the Python agents. Tests: `npm run test:agent` (scripted model, real checkpointer on a local database: memory, approval, tool budget, step limit) and `LLM_AGENT=gemini npm run smoke:agent` (the real model with canned tool results). Tools are in `ai/agent_tools.py`; scenarios in `ai/agent_scenarios.json`.
 
 ## Forgot PIN
 There's no email, so PIN resets are done by whoever runs the app:

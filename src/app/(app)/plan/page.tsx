@@ -60,7 +60,11 @@ export default function PlanPage() {
       .finally(() => setLoaded(true));
   }, []);
 
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [items, pending, step]);
+  // Braces matter: scrollIntoView returns a Promise in current browsers, and an effect
+  // must return nothing (or a cleanup function).
+  useEffect(() => {
+    void end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [items, pending, step]);
 
   const send = useCallback(
     async (body: { message?: string; decisions?: Record<string, boolean> }) => {

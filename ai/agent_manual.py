@@ -29,6 +29,8 @@ from agent_tools import SYSTEM, Tool, default_embedder, make_tools
 from llm import cost_usd, fmt_cost
 
 MAX_STEPS = 8  # model calls per question; stops runaway loops (and runaway bills)
+MAX_TOOL_CALLS = 5  # read-tool calls per question; past this, tools tell the model to answer
+OVER_BUDGET = {"error": "Tool budget for this question is used up. Answer now with what you already found."}
 
 
 @dataclass
@@ -83,6 +85,8 @@ class ManualAgent:
                     result = {"error": f"Unknown tool {call.name!r}. Available: {', '.join(self.tools)}"}
                 elif tool.writes and not (approved := self.confirm(tool, call.args)):
                     result = {"error": "The person declined. Don't retry; ask what they'd like instead."}
+                elif not tool.writes and sum(not self.tools[c["tool"]].writes for c in run.calls if c["tool"] in self.tools) >= MAX_TOOL_CALLS:
+                    result = OVER_BUDGET
                 else:
                     result = tool.call(call.args)
                 results.append((call, result))

@@ -19,11 +19,16 @@ export function titlesFromToolResult(content: unknown): TitleRef[] {
   );
 }
 
-// Only titles the answer actually names become cards, so a search's other hits don't clutter it.
+// Only titles the answer actually names become cards, in the order it names them, so a
+// search's other hits don't clutter it.
 export function titlesNamedIn(text: string, found: TitleRef[]): TitleRef[] {
   const lower = text.toLowerCase();
   const seen = new Set<string>();
-  return found.filter((t) => lower.includes(t.title.toLowerCase()) && !seen.has(t.id) && !!seen.add(t.id));
+  return found
+    .map((t) => ({ t, at: lower.indexOf(t.title.toLowerCase()) }))
+    .filter(({ t, at }) => at >= 0 && !seen.has(t.id) && !!seen.add(t.id))
+    .sort((a, b) => a.at - b.at)
+    .map(({ t }) => t);
 }
 
 export function toTranscript(messages: BaseMessage[]): ChatItem[] {

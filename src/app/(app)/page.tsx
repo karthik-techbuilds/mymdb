@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- TMDB serves sized images */
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Dices, MessageCircle, RotateCcw, Search, SlidersHorizontal, Timer, Tv } from "lucide-react";
+import { Bookmark, Dices, RotateCcw, Search, SlidersHorizontal, Sparkles, Timer, Tv } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { backdropUrl, posterUrl } from "@/lib/format";
 import { useLibrary, type LibRec } from "@/lib/useLibrary";
@@ -181,11 +181,38 @@ export default function HomePage() {
       <div className="card mt-5 p-[18px]">
         <div className="flex items-baseline justify-between">
           <h2 className="display text-[28px]">Can&apos;t decide?</h2>
-          <span className="text-xs text-faint">One tap, one title</span>
+          <span className="text-xs text-faint">Pick at random, or just ask</span>
         </div>
-        <Link href="/pick?mode=surprise" className="btn-primary mt-3.5 w-full py-4 text-[17px]">
-          <Dices className="h-5 w-5" /> Surprise me
-        </Link>
+
+        {/* Two equal ways in: a random pick, or the AI chat that picks with you. */}
+        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+          <Link
+            href="/pick?mode=surprise"
+            className="flex min-h-[132px] flex-col justify-between rounded-[20px] bg-linear-to-b from-accent to-accent-2 p-4 text-accent-ink shadow-[0_8px_30px_-8px_rgb(242_181_68/0.55)] transition active:scale-[0.98]"
+          >
+            <Dices className="h-7 w-7" />
+            <span>
+              <span className="block text-[17px] font-semibold">Surprise me</span>
+              <span className="mt-0.5 block text-[13px] leading-snug opacity-75">One tap, one title</span>
+            </span>
+          </Link>
+          <Link
+            href="/plan"
+            className="relative flex min-h-[132px] flex-col justify-between overflow-hidden rounded-[20px] border border-accent/50 bg-surface-2 p-4 transition hover:border-accent active:scale-[0.98]"
+          >
+            <span aria-hidden className="pointer-events-none absolute -top-12 -right-10 h-36 w-36 rounded-full bg-accent/20 blur-2xl" />
+            <span className="relative flex items-center justify-between">
+              <Sparkles className="h-7 w-7 text-accent" />
+              <span className="rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-accent">
+                AI
+              </span>
+            </span>
+            <span className="relative">
+              <span className="block text-[17px] font-semibold">Ask MyMDb</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-muted">Say what you&apos;re in the mood for</span>
+            </span>
+          </Link>
+        </div>
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           {SHORTCUTS.filter((x) => can[x.mode]).map(({ mode, label, Icon }) => (
             <Link
@@ -202,12 +229,6 @@ export default function HomePage() {
           className="mt-2 flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-muted hover:text-text"
         >
           <SlidersHorizontal className="h-4 w-4" /> Mood, language, length and more
-        </Link>
-        <Link
-          href="/plan"
-          className="flex min-h-11 items-center justify-center gap-2 border-t border-line pt-2 text-sm font-medium text-accent"
-        >
-          <MessageCircle className="h-4 w-4" /> Or just ask: &ldquo;something light under 2 hours&rdquo;
         </Link>
       </div>
 

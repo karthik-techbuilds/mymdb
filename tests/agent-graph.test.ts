@@ -123,7 +123,18 @@ async function main() {
   await turn(buildGraph(model, runTool, saver), resume({ w2: true }), t2);
   check(ran.filter((n) => n === "set_status").length === 1, "an approved write runs exactly once");
 
-  // 5. A model that never stops calling tools hits the step limit
+  // 5. Tool budget: reads beyond MAX_TOOL_CALLS are refused, then the model answers
+  model = new Scripted([
+    ...Array.from({ length: 7 }, (_, i) => new AIMessage({ content: "", tool_calls: [call(`b${i}`, "pick_title", {})] })),
+    new AIMessage("Here's what I found."),
+  ]);
+  ran.length = 0;
+  r = await turn(buildGraph(model, runTool, saver), ask("keep looking"), crypto.randomUUID());
+  check(ran.length === 5, `only ${ran.length} of 7 tool calls ran (budget 5)`);
+  const refused = r.state.values.messages.filter((m: BaseMessage) => String(m.content).includes("budget"));
+  check(refused.length === 2, "the 2 over-budget calls told the model to answer");
+
+  // 6. A model that never stops calling tools hits the step limit
   model = new Scripted(
     Array.from({ length: 30 }, (_, i) => new AIMessage({ content: "", tool_calls: [call(`x${i}`, "pick_title", {})] })),
   );
