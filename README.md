@@ -28,7 +28,7 @@ Each feature comes with a way to measure it. Details and commands are further do
 
 ### 1. Supabase
 1. Create a project on your **personal** Supabase account. Pick the Mumbai region (`ap-south-1`).
-2. Open **SQL Editor** and run each file in [`supabase/migrations/`](supabase/migrations/) in order (`0001`, `0002`, `0003`, …).
+2. Apply the migrations in [`supabase/migrations/`](supabase/migrations/): with the CLI, `supabase db push --db-url "<session pooler URL>"` (see step 5), or by running each file in order in the **SQL Editor**.
 3. **Authentication → Sign In / Providers → Email:** keep it enabled and turn **Confirm email OFF**. Sign-in is username + 6-digit PIN; behind the scenes each username is a placeholder email that never receives mail, so nothing is ever sent and no SMTP is needed.
 4. Turn **Allow anonymous sign-ins** off (the app doesn't use them).
 5. **Authentication → URL Configuration.** Set the Site URL to your deployed URL.
@@ -48,6 +48,20 @@ npm run dev                  # http://localhost:3000
 Import the repo into Vercel (or Netlify) on your personal account and add the same four environment variables. Then:
 - **iPhone:** open the site in Safari → Share → Add to Home Screen.
 - **Android:** Chrome → menu → Install app.
+
+### 5. Database migrations (GitHub Actions)
+After setup, new files in `supabase/migrations/` are applied by [db-migrations.yml](.github/workflows/db-migrations.yml): a pull request shows which migrations would run (a dry run), and merging to `main` applies them in order. Each migration runs in its own transaction, so one that fails changes nothing and stops the rest. Add a migration as the next number (`0012_something.sql`), and write it so the currently deployed app keeps working, because Vercel deploys at the same time.
+
+One-time setup:
+1. **Connection string.** Supabase dashboard → **Connect** → **Session pooler** (GitHub's runners need it; the direct connection is IPv6-only). Fill in your database password; if the password has symbols like `@` or `#`, URL-encode them.
+2. **Record what's already applied.** The CLI tracks applied migrations in `supabase_migrations.schema_migrations`, which doesn't exist when migrations were run by hand in the SQL editor. Without it, the CLI would treat every file as new; the workflow refuses to run in that case. Record the files you've already run (leave out any you haven't, and the workflow will apply them):
+   ```bash
+   supabase migration repair --db-url "<session pooler URL>" --status applied 0001 0002 0003 0004 0005 0006 0007 0008 0009
+   supabase db push --db-url "<session pooler URL>" --dry-run   # lists what's still to apply
+   ```
+   To check whether `0010` and `0011` ran: in the SQL editor, `select to_regclass('public.search_docs'), to_regclass('public.why_watch_answers');` (non-null means applied).
+3. **GitHub secret.** Repo → **Settings → Secrets and variables → Actions** → new secret `SUPABASE_DB_URL` with the connection string.
+4. **Optional approval.** **Settings → Environments → production** → add yourself as a required reviewer, so every apply waits for your click.
 
 ## AI setup and evaluation
 
