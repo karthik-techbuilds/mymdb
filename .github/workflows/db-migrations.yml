@@ -1,0 +1,66 @@
+# Applies new SQL files in supabase/migrations to the production database.
+#
+#   pull request  -> dry run: lists which migrations would be applied (nothing changes)
+#   push to main  -> applies them, in order, each in its own transaction
+#   manual run    -> Actions tab -> "Database migrations" -> Run workflow
+#
+# One secret: SUPABASE_DB_URL, the Session pooler connection string from the Supabase
+# dashboard (Connect -> Session pooler), with the database password filled in. It
+# connects straight to the database, so no Supabase account token is involved.
+#
+# The database must already have its migration history recorded (see README, "Database
+# migrations"). Without it, the CLI would try to re-run every migration from 0001; the
+# guard below stops the run instead.
+#
+# Write migrations so the currently deployed app keeps working (add columns and
+# functions; remove old ones in a later migration). Vercel deploys main at the same time
+# as this runs, so for a minute either can be ahead of the other.
+
+name: Database migrations
+
+on:
+  pull_request:
+    paths: ["supabase/migrations/**"]
+  push:
+    branches: [main]
+    paths: ["supabase/migrations/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrations
+  cancel-in-progress: false # never cancel a run that may be halfway through applying
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.1
+      - name: Pending migrations (dry run)
+        run: ./.github/scripts/migrations-plan.sh
+
+  apply:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Settings -> Environments -> production: add yourself as a required reviewer there
+    # to approve every apply by hand.
+    environment: production
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.1
+      - name: Pending migrations (dry run)
+        run: ./.github/scripts/migrations-plan.sh
+      - name: Apply
+        run: supabase db push --db-url "$SUPABASE_DB_URL" --yes
