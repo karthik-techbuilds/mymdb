@@ -14,7 +14,7 @@ import { createTokenClient } from "../supabase/token";
 export const INSTRUCTIONS = `MyMDb is the user's app for films and series recommended by friends in private groups, plus their own watchlist.
 Use these tools to help them decide what to watch, from their friends' recommendations and their list only.
 - Turn requests into filters: "under 2 hours" -> max_minutes 120, "Malayalam" -> language "ml", "a series" -> kind "tv".
-- Before recommending a title, call title_details to get its length, where it streams in India and what friends said, and quote friends where you can.
+- pick_title and search_library return each title's length, where it streams in India and what friends said; quote friends where you can. Use title_details for more on one title.
 - Only suggest titles a tool returned; don't invent details.
 - set_status changes the user's list: only when they ask.`;
 

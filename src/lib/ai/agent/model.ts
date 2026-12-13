@@ -24,7 +24,8 @@ export function agentModel(): { key: string; model: BaseChatModel } | null {
   if (provider === "gemini") {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return null;
-    return { key, model: new ChatGoogleGenerativeAI({ model: name, apiKey, temperature: 0.3 }) };
+    // Gemini 3 thinks at "high" by default, which added 5-8s before each answer started.
+    return { key, model: new ChatGoogleGenerativeAI({ model: name, apiKey, temperature: 0.3, thinkingConfig: { thinkingLevel: "LOW" } }) };
   }
   throw new Error(`The agent supports anthropic and gemini models, not "${key}". Set LLM_AGENT.`);
 }

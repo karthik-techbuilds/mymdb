@@ -23,7 +23,7 @@ import type { RunTool } from "./tools";
 export const MAX_STEPS = 8; // model calls per question; recursion limit below is ~3 nodes per step
 // Tool calls per question. Models (Gemini especially) keep searching after they have a good
 // answer; past this, tools refuse and tell the model to answer, which caps cost and waiting.
-export const MAX_TOOL_CALLS = 5;
+export const MAX_TOOL_CALLS = 3;
 
 export const State = Annotation.Root({
   ...MessagesAnnotation.spec,

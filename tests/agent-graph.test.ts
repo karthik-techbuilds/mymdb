@@ -14,7 +14,7 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ChatResult } from "@langchain/core/outputs";
 import { Command } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
-import { buildGraph } from "../src/lib/ai/agent/graph";
+import { buildGraph, MAX_TOOL_CALLS } from "../src/lib/ai/agent/graph";
 import { toTranscript } from "../src/lib/ai/agent/transcript";
 
 const { TEST_DB_URL, TEST_DB_CA } = process.env;
@@ -130,9 +130,9 @@ async function main() {
   ]);
   ran.length = 0;
   r = await turn(buildGraph(model, runTool, saver), ask("keep looking"), crypto.randomUUID());
-  check(ran.length === 5, `only ${ran.length} of 7 tool calls ran (budget 5)`);
+  check(ran.length === MAX_TOOL_CALLS, `only ${ran.length} of 7 tool calls ran (budget ${MAX_TOOL_CALLS})`);
   const refused = r.state.values.messages.filter((m: BaseMessage) => String(m.content).includes("budget"));
-  check(refused.length === 2, "the 2 over-budget calls told the model to answer");
+  check(refused.length === 7 - MAX_TOOL_CALLS, "the over-budget calls told the model to answer");
 
   // 6. A model that never stops calling tools hits the step limit
   model = new Scripted(
