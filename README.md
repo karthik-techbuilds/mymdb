@@ -109,6 +109,13 @@ Set `MYMDB_USERNAME` and `MYMDB_PIN` in `.env.local` to skip the sign-in prompt.
 
 The same agent runs in the app at `/plan` (LangGraph JS, [src/lib/ai/agent/](src/lib/ai/agent/)), with conversations saved in Postgres (migration `0012`). Its instructions and tools live in [plan_agent.json](src/lib/ai/prompts/plan_agent.json), shared with the Python agents. Tests: `npm run test:agent` (scripted model, real checkpointer on a local database: memory, approval, tool budget, step limit) and `LLM_AGENT=gemini npm run smoke:agent` (the real model with canned tool results). Tools are in `ai/agent_tools.py`; scenarios in `ai/agent_scenarios.json`.
 
+### Connect Claude (MCP)
+`/api/mcp` serves the same five tools as the "Plan tonight" chat ([src/lib/mcp/tools.ts](src/lib/mcp/tools.ts), built on the same definitions and code), so Claude, ChatGPT or any MCP client can pick from your groups and list using its own model. It signs in through Supabase's OAuth 2.1 server: the client finds it at `/.well-known/oauth-protected-resource/api/mcp`, sends you to `/oauth/consent` (username + PIN if signed out), and you tap Allow. The token is an ordinary Supabase access token for you, so RLS applies exactly as in the app; four tools are read-only, and `set_status` (add to your list) is marked as a write so the client asks first.
+
+- Switch on once: Supabase -> Authentication -> OAuth Server: enable, authorization path `/oauth/consent`, allow dynamic registration.
+- Connect: claude.ai -> Settings -> Connectors -> Add custom connector -> `https://<your app>/api/mcp`. Claude Code: `claude mcp add --transport http mymdb https://<your app>/api/mcp`.
+- Revoke: remove the connector in the client; Supabase lists registered clients under Authentication -> OAuth Apps.
+
 ## Forgot PIN
 There's no email, so PIN resets are done by whoever runs the app:
 ```bash
