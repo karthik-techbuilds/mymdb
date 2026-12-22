@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronRight, LogOut, Pencil, ThumbsDown, ThumbsUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { turnOffPush } from "@/lib/push/client";
 import { useMe } from "@/lib/useMe";
 import type { FilmStatus } from "@/lib/types";
 import { Avatar } from "@/components/Avatar";
 import { InstallHint } from "@/components/InstallHint";
 import { NameForm } from "@/components/NameForm";
+import { NotificationSettings } from "@/components/NotificationSettings";
 
 type Feedback = {
   title_id: string;
@@ -74,6 +76,8 @@ export default function YouPage() {
   }, [load]);
 
   async function signOut() {
+    // First, while we can still remove this device. Never let it block signing out.
+    await turnOffPush(supabase).catch(console.error);
     await supabase.auth.signOut();
     cacheClear();
     router.replace("/login");
@@ -165,6 +169,8 @@ export default function YouPage() {
           When friends watch something you recommended, you&apos;ll see how it went here.
         </p>
       )}
+
+      <NotificationSettings />
 
       <button className="btn-quiet mt-12 -ml-3" onClick={signOut}>
         <LogOut className="h-4 w-4" /> Sign out

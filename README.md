@@ -14,6 +14,7 @@ MyMDb is a personal project, built with [Claude Code](https://claude.com/claude-
 - **Mood tags and trailers.** Recommendations carry moods; picks and title pages link to the trailer.
 - **Where to watch in India** on every pick (TMDB / JustWatch data).
 - **Feedback.** Mark a title watched with 👍/👎 and the person who recommended it sees how it landed.
+- **Notifications.** Optional, per device: a friend recommends something, or rates something you recommended.
 
 ## AI features
 
@@ -62,6 +63,17 @@ One-time setup:
    To check whether `0010` and `0011` ran: in the SQL editor, `select to_regclass('public.search_docs'), to_regclass('public.why_watch_answers');` (non-null means applied).
 3. **GitHub secret.** Repo → **Settings → Secrets and variables → Actions** → new secret `SUPABASE_DB_URL` with the connection string.
 4. **Optional approval.** **Settings → Environments → production** → add yourself as a required reviewer, so every apply waits for your click.
+
+### 6. Notifications (optional)
+Web push to phones and browsers, switched on per device under **You → Notifications**. On iPhone it needs iOS 16.4+ and the app on the Home Screen. Until this is set up, the section stays hidden.
+
+1. Make a key pair once: `npx web-push generate-vapid-keys`. Add the two values as `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, locally and on Vercel, then deploy (the public key is built into the app). Keep the pair: changing it means everyone has to turn notifications on again.
+2. Apply migration `0013`, then tell the database where the app is, in the Supabase SQL editor:
+   ```sql
+   select vault.create_secret('https://<your app>', 'app_url');
+   ```
+
+Database triggers notice new recommendations and ratings wherever they're made, and call `/api/push/send` through `pg_net` ([migration 0013](supabase/migrations/0013_notifications.sql)). If nothing arrives, look at `select * from net._http_response order by created desc limit 5;` and the route's logs on Vercel. Tests: `npm run test:notifications` (see the top of the file for the local database it needs).
 
 ## AI setup and evaluation
 

@@ -61,6 +61,14 @@ function Library() {
   const [category, setCategory] = useState<Category | null>(null);
   const [filtering, setFiltering] = useState(false);
   const [open, setOpen] = useState<{ film: Film; recs: LibraryFilm["recs"] } | null>(null);
+  // Opened from a notification: /library?title=movie:123 shows that title.
+  const linkedId = params.get("title");
+  const linked = linkedId ? films?.find((f) => f.film.id === linkedId) : undefined;
+  const shown = open ?? linked;
+  function closeSheet() {
+    setOpen(null);
+    if (linkedId) setParam("title", null);
+  }
   // "Mark what you've seen": ticks apply instantly and save in the background.
   const [marking, setMarking] = useState(false);
   const [ticks, setTicks] = useState<Map<string, MyFilm | undefined>>(new Map());
@@ -460,15 +468,16 @@ function Library() {
         </div>
       )}
 
-      {open && me && (
+      {shown && me && (
         <FilmSheet
-          film={open.film}
-          recs={open.recs}
-          mine={mine.get(open.film.id)}
+          key={shown.film.id}
+          film={shown.film}
+          recs={shown.recs}
+          mine={mine.get(shown.film.id)}
           meId={me.id}
-          onClose={() => setOpen(null)}
+          onClose={closeSheet}
           onChanged={() => {
-            setOpen(null);
+            closeSheet();
             void reload();
           }}
         />

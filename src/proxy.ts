@@ -40,7 +40,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Everything except API routes (they check auth themselves), the MCP sign-in metadata
-    // (.well-known, read by MCP clients without cookies), Next internals and static files.
-    "/((?!api|\\.well-known|_next/static|_next/image|manifest.webmanifest|icons/|favicon.ico|.*\\.(?:png|svg|jpg|ico)$).*)",
+    // (.well-known, read by MCP clients without cookies), Next internals, the service worker and static files.
+    "/((?!api|\\.well-known|_next/static|_next/image|manifest.webmanifest|sw.js|icons/|favicon.ico|.*\\.(?:png|svg|jpg|ico)$).*)",
   ],
 };
