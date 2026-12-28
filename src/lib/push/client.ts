@@ -8,6 +8,21 @@ export const PUSH_OFF: PushChoices = { recommendations: false, verdicts: false }
 
 const PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 
+// Home's "turn on notifications" card, once dismissed or decided against on this device.
+const NUDGE_KEY = "mymdb.notifications-nudge-hidden";
+export function nudgeHidden() {
+  try {
+    return localStorage.getItem(NUDGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function hideNudge() {
+  try {
+    localStorage.setItem(NUDGE_KEY, "1");
+  } catch {}
+}
+
 export type PushSupport = "ready" | "blocked" | "install" | "unsupported" | "off";
 
 export function pushSupport(): PushSupport {

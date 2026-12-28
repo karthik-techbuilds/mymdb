@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:agent": "tsx --conditions=react-server tests/agent-graph.test.ts",
+    "test:titles": "tsx tests/title-match.test.ts",
     "test:notifications": "tsx tests/notifications.test.ts",
     "smoke:agent": "tsx --conditions=react-server tests/agent-live.smoke.ts"
   },

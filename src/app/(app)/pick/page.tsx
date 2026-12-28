@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Dices, Eye, Play, RotateCcw, SlidersHorizontal, Timer, Tv, X, type LucideIcon } from "lucide-react";
+import { Bookmark, Dices, Eye, Play, RotateCcw, Send, SlidersHorizontal, Timer, Tv, X, type LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, inCategory, type Category } from "@/lib/categories";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { useMe } from "@/lib/useMe";
 import { languageName } from "@/lib/format";
 import { moodLabel } from "@/lib/moods";
+import { useCanRecommend } from "@/lib/recommend";
 import type { Film, FilmStatus } from "@/lib/types";
 import { Backdrop } from "@/components/Backdrop";
 import { FilmMeta } from "@/components/FilmMeta";
@@ -141,7 +142,9 @@ function Pick() {
   const [pick, setPick] = useState<Choice | null>(null);
   const [seen, setSeen] = useState<string[]>([]); // re-rolled this round
   const [rerollsLeft, setRerollsLeft] = useState(REROLLS);
-  const [state, setState] = useState<"idle" | "picking" | "empty" | "chosen" | "rate" | "recommend">("idle");
+  const [state, setState] = useState<"idle" | "picking" | "empty" | "chosen" | "rate" | "recommend" | "share">("idle");
+  const [sharedId, setSharedId] = useState<string | null>(null);
+  const canRecommend = useCanRecommend(pick?.film.id, me?.id);
   const [shuffle, setShuffle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const shuffleTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -563,6 +566,15 @@ function Pick() {
             <div className="mt-4 flex flex-wrap gap-2">
               <TrailerButton trailerKey={pick.film.trailer_key} />
               <ImdbLink imdbId={pick.film.imdb_id} title={pick.film.title} year={pick.film.release_year} />
+              {/* A rewatch is something you've seen, so you can vouch for it to friends. */}
+              {isRewatch && state === "idle" && canRecommend && sharedId !== pick.film.id && (
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3.5 py-1.5 text-sm font-medium text-accent transition hover:bg-accent/15"
+                  onClick={() => setState("share")}
+                >
+                  <Send className="h-3.5 w-3.5" /> Recommend
+                </button>
+              )}
             </div>
           </div>
 
@@ -608,6 +620,16 @@ function Pick() {
               <Rate onRate={(r) => mark("watched", r)} />
             ) : state === "recommend" && me ? (
               <RecommendPrompt titleId={pick.film.id} meId={me.id} onDone={() => void draw(seen)} />
+            ) : state === "share" && me ? (
+              <RecommendPrompt
+                titleId={pick.film.id}
+                meId={me.id}
+                loved={false}
+                onDone={(shared) => {
+                  if (shared) setSharedId(pick.film.id);
+                  setState("idle");
+                }}
+              />
             ) : (
               <div className="space-y-2">
                 <button
