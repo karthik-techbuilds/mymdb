@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sendNotification, WebPushError } from "web-push";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/server";
-import { isPushService, pushMessage, type NotificationRow } from "@/lib/push/message";
+import { isPushService, pushMessage, pushPayload, type NotificationRow } from "@/lib/push/message";
 
 // A phone that was off gets it when it's back, unless the news is days old.
 const TTL_SECONDS = 3 * 24 * 60 * 60;
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
   await Promise.all(
     rows.flatMap((n) => {
-      const payload = JSON.stringify(pushMessage(n, names.get(n.actor_id) ?? null, titles));
+      const payload = pushPayload(pushMessage(n, names.get(n.actor_id) ?? null, titles), origin);
       return (subs.data as Device[])
         .filter((d) => d.user_id === n.user_id && (n.kind === "verdict" ? d.verdicts : d.recommendations))
         .filter((d) => isPushService(d.endpoint))

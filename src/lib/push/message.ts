@@ -40,6 +40,19 @@ export function pushMessage(n: NotificationRow, actor: string | null, titles: Ma
   return { title: `${who} recommended ${name}`, body: n.note ? `“${n.note}”` : undefined, url: one, tag: n.id };
 }
 
+// What's actually sent. iPhones (iOS 18.4+) read `web_push` + `notification` and open
+// `navigate` themselves on a tap, without sw.js ("Declarative Web Push"). Everything else
+// hands the same JSON to sw.js, which reads the top-level fields.
+export function pushPayload(m: PushMessage, origin: string) {
+  const { title, body, tag } = m;
+  const navigate = new URL(m.url, origin).href;
+  return JSON.stringify({
+    ...m,
+    web_push: 8030,
+    notification: { title, body, tag, navigate, icon: new URL("/icons/icon-192.png", origin).href, data: { url: m.url } },
+  });
+}
+
 // Endpoints come from browsers, and the server POSTs to them, so only real push services:
 // Chrome/Android, Safari/iPhone, Firefox, Edge.
 export function isPushService(endpoint: string) {

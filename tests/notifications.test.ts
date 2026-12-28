@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
-import { isPushService, pushMessage, type NotificationRow } from "../src/lib/push/message";
+import { isPushService, pushMessage, pushPayload, type NotificationRow } from "../src/lib/push/message";
 
 let failures = 0;
 const check = (ok: unknown, what: string) => {
@@ -24,6 +24,12 @@ const names = new Map([1, 2, 3, 4, 5].map((i) => [`movie:${i}`, `Film ${i}`]));
 const single = pushMessage(row({ note: "Trust me" }), "Asha", names);
 check(single.title === "Asha recommended Film 1" && single.body === "“Trust me”", "one title: name and note");
 check(single.url === "/library?view=recent&title=movie%3A1", "a tap opens that title");
+const sent = JSON.parse(pushPayload(single, "https://app.test"));
+check(
+  sent.web_push === 8030 && sent.notification.title === single.title && sent.notification.navigate === `https://app.test${single.url}`,
+  "iPhones get a full address to open themselves",
+);
+check(sent.title === single.title && sent.body === single.body && sent.url === single.url && sent.tag === single.tag, "sw.js still finds its fields");
 const many = pushMessage(row({ title_ids: [...names.keys()] }), "Asha", names);
 check(many.title === "Asha recommended 5 titles" && many.body === "Film 1, Film 2, Film 3 and 2 more", "several titles: one summary");
 check(pushMessage(row({ kind: "verdict", reaction: -1 }), null, names).title === "A friend watched Film 1 👎", "verdict, no name set");
