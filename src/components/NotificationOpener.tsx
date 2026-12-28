@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+// The app can be back on screen before sw.js has written its note, so look more than once.
+const LOOKS_MS = [0, 500, 1500, 3000];
 const FRESH_MS = 60_000; // an older note is from a tap that's already been dealt with
 
 // Goes to the title when a notification is tapped; the other half of sw.js, which explains why.
@@ -30,10 +32,22 @@ export function NotificationOpener() {
       else location.assign(to.href);
     }
 
+    let looks: ReturnType<typeof setTimeout>[] = [];
     const check = () => {
+      looks.forEach(clearTimeout);
+      looks = [];
       if (document.visibilityState !== "visible") return;
-      takeNote()
-        .then((url) => url && go(url, false))
+      looks = LOOKS_MS.map((ms) =>
+        setTimeout(() => {
+          takeNote()
+            .then((url) => url && go(url, false))
+            .catch(() => {});
+        }, ms),
+      );
+      // Phones can keep an old sw.js for a long time unless asked.
+      navigator.serviceWorker
+        .getRegistration("/")
+        .then((r) => r?.update())
         .catch(() => {});
     };
     const onMessage = (e: MessageEvent) => {
@@ -48,6 +62,7 @@ export function NotificationOpener() {
     navigator.serviceWorker.addEventListener("message", onMessage);
     document.addEventListener("visibilitychange", check);
     return () => {
+      looks.forEach(clearTimeout);
       navigator.serviceWorker.removeEventListener("message", onMessage);
       document.removeEventListener("visibilitychange", check);
     };

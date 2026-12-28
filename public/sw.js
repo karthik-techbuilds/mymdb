@@ -5,6 +5,8 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
+  // The browser is already showing this one and will open its link itself (see pushPayload).
+  if (event.notification) return;
   // Phones require every push to show something, so fall back rather than stay silent.
   let message = {};
   try {
