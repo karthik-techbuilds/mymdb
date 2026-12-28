@@ -20,20 +20,32 @@ self.addEventListener("push", (event) => {
   );
 });
 
+// Open the title the notification is about. iPhones bring an app that's already open to the
+// front but ignore client.navigate(), so the page does the navigating (NotificationOpener).
+// It's told twice: a message, and a note in Cache Storage in case the page was asleep or
+// iOS starts the app on Home instead of the address given to openWindow().
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url ?? "/", self.location.origin).href;
+  const noted = caches
+    .open("mymdb-open")
+    .then((c) => c.put("/__open", new Response(JSON.stringify({ url, at: Date.now() }))))
+    .catch(() => {});
   event.waitUntil(
     (async () => {
-      const [open] = await self.clients.matchAll({ type: "window" });
-      if (open) {
-        try {
+      const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      try {
+        if (open) {
+          open.postMessage({ type: "open", url });
           await open.focus();
-          await open.navigate(url);
-          return;
-        } catch {} // some browsers refuse; open a window instead
+        } else {
+          await self.clients.openWindow(url);
+        }
+      } catch {
+        // Some browsers refuse to focus a tab; open a window instead.
+        if (open) await self.clients.openWindow(url).catch(() => {});
       }
-      await self.clients.openWindow(url);
+      await noted;
     })(),
   );
 });
