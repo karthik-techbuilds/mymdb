@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { getPushChoices, PUSH_OFF, pushSupport, setPushChoices, type PushChoices, type PushSupport } from "@/lib/push/client";
+import { getPushChoices, hideNudge, PUSH_OFF, pushSupport, setPushChoices, type PushChoices, type PushSupport } from "@/lib/push/client";
 
 const KINDS: { key: keyof PushChoices; label: string; hint: string }[] = [
   { key: "recommendations", label: "New recommendations", hint: "When a friend recommends something" },
@@ -41,8 +41,10 @@ export function NotificationSettings() {
     setBusy(true);
     setError(null);
     try {
-      if (await setPushChoices(supabase, next)) setChoices(next);
-      else setSupport(pushSupport()); // said no: explain how to undo that if it's now blocked
+      if (await setPushChoices(supabase, next)) {
+        setChoices(next);
+        if (!next.recommendations && !next.verdicts) hideNudge(); // their choice; don't ask again on Home
+      } else setSupport(pushSupport()); // said no: explain how to undo that if it's now blocked
     } catch (e) {
       console.error(e);
       setError("Couldn't save that. Try again.");

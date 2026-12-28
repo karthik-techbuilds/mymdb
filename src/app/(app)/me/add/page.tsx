@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Bookmark, Check, Loader2, Play } from "lucide-react";
+import { ArrowLeft, Bookmark, Check, Loader2, Play, Send } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { languageName } from "@/lib/format";
+import { useCanRecommend } from "@/lib/recommend";
 import { useMe } from "@/lib/useMe";
 import type { SearchResult } from "@/lib/types";
 import { FilmSearch } from "@/components/FilmSearch";
@@ -20,23 +21,27 @@ export default function AddToListPage() {
   const { me } = useMe();
   const supabase = useMemo(() => createClient(), []);
   const [chosen, setChosen] = useState<SearchResult | null>(null);
-  const [step, setStep] = useState<"choose" | "rate" | "recommend">("choose");
+  const [step, setStep] = useState<"choose" | "rate" | "recommend" | "share">("choose");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  const canRecommend = useCanRecommend(chosen?.id, me?.id);
 
   // The film has to be in the shared cache before it can go on a list.
-  async function save(status: "watchlist" | "watching" | "watched", reaction: -1 | 1 | null = null) {
-    if (!chosen || !me) return;
+  async function cache(): Promise<boolean> {
     setBusy(true);
     setError(null);
-    const film = await fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId: chosen.id }) }).then((r) =>
-      r.json(),
-    );
-    if (!film.film) {
-      setBusy(false);
-      return setError(film.error ?? "Could not load this title");
-    }
+    const res = await fetch("/api/films", { method: "POST", body: JSON.stringify({ titleId: chosen!.id }) })
+      .then((r) => r.json())
+      .catch(() => ({}));
+    if (res.film) return true;
+    setBusy(false);
+    setError(res.error ?? "Could not load this title");
+    return false;
+  }
+
+  async function save(status: "watchlist" | "watching" | "watched", reaction: -1 | 1 | null = null) {
+    if (!chosen || !me || !(await cache())) return;
     const { error } = await setFilmStatus(supabase, me.id, chosen.id, status, reaction);
     setBusy(false);
     if (error) return setError(error.message);
@@ -44,6 +49,12 @@ export default function AddToListPage() {
     finish(
       status === "watchlist" ? "Added to your list" : status === "watching" ? "Added to Watching now" : "Marked as watched",
     );
+  }
+
+  async function share() {
+    if (!(await cache())) return;
+    setBusy(false);
+    setStep("share");
   }
 
   // Stay on the page so adding several films in a row is quick.
@@ -62,7 +73,7 @@ export default function AddToListPage() {
       <h1 className="display mt-1 text-[40px] leading-[1.02]">
         {chosen ? (
           <>
-            Where are you <span className="text-accent italic">with it?</span>
+            {step === "share" ? "Share it" : "Where are you"} <span className="text-accent italic">{step === "share" ? "with friends." : "with it?"}</span>
           </>
         ) : (
           "Add a title"
@@ -106,6 +117,11 @@ export default function AddToListPage() {
               <button className="btn-ghost" onClick={() => setStep("rate")} disabled={busy}>
                 <Check className="h-4 w-4" /> I&apos;ve already seen it
               </button>
+              {canRecommend && (
+                <button className="btn-ghost border-accent/40 text-accent" onClick={share} disabled={busy}>
+                  <Send className="h-4 w-4" /> Recommend it to a group
+                </button>
+              )}
             </div>
           )}
           {step === "rate" && <Rate onRate={(r) => save("watched", r)} busy={busy} />}
@@ -114,6 +130,14 @@ export default function AddToListPage() {
               titleId={chosen.id}
               meId={me.id}
               onDone={(shared) => finish(shared ? "Watched and recommended" : "Marked as watched")}
+            />
+          )}
+          {step === "share" && me && (
+            <RecommendPrompt
+              titleId={chosen.id}
+              meId={me.id}
+              loved={false}
+              onDone={(shared) => (shared ? finish("Recommended") : setStep("choose"))}
             />
           )}
         </div>

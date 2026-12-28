@@ -13,6 +13,7 @@ import { Avatar } from "@/components/Avatar";
 import { FilmSheet } from "@/components/FilmSheet";
 import { InstallHint } from "@/components/InstallHint";
 import { NameForm } from "@/components/NameForm";
+import { NotificationNudge } from "@/components/NotificationNudge";
 import { Poster } from "@/components/Poster";
 
 // The headline follows the clock: what you'd actually be deciding right now.
@@ -161,6 +162,7 @@ export default function HomePage() {
   return (
     <section>
       <InstallHint />
+      {groupCount > 0 && <NotificationNudge />}
       <div className="flex items-center justify-between gap-3">
         <p className="eyebrow">
           {now.hello}, {me?.display_name}

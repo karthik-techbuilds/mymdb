@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Check, Play, ThumbsDown, ThumbsUp, Trash2, UserPlus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bookmark, Check, Play, Send, ThumbsDown, ThumbsUp, Trash2, UserPlus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus, type MyFilm } from "@/lib/filmStatus";
+import { useCanRecommend } from "@/lib/recommend";
 import type { LibRec } from "@/lib/useLibrary";
 import type { Film } from "@/lib/types";
 import { Backdrop } from "./Backdrop";
@@ -37,7 +38,10 @@ export function FilmSheet({
   const supabase = useMemo(() => createClient(), []);
   const [film, setFilm] = useState(initialFilm);
   const [rating, setRating] = useState(start === "rate");
-  const [recommending, setRecommending] = useState(start === "recommend");
+  // How the recommend form was opened: after a 👍, or from a Recommend button.
+  const [recommending, setRecommending] = useState<"loved" | "button" | null>(start === "recommend" ? "button" : null);
+  const [sent, setSent] = useState(false);
+  const canRecommend = useCanRecommend(film.id, meId);
   const [vouching, setVouching] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -53,8 +57,14 @@ export function FilmSheet({
     };
   }, [initialFilm.id]);
 
+  // Once something has been saved, closing also refreshes the page underneath.
+  const close = useCallback(() => {
+    if (sent) onChanged();
+    onClose();
+  }, [sent, onChanged, onClose]);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
@@ -62,7 +72,7 @@ export function FilmSheet({
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
-  }, [onClose]);
+  }, [close]);
 
   async function act(fn: () => PromiseLike<unknown>) {
     setBusy(true);
@@ -78,7 +88,7 @@ export function FilmSheet({
     setBusy(false);
     setRating(false);
     // A fresh 👍 is the moment to share it.
-    if (status === "watched" && reaction === 1 && mine?.reaction !== 1) return setRecommending(true);
+    if (status === "watched" && reaction === 1 && mine?.reaction !== 1) return setRecommending("loved");
     onChanged();
   }
 
@@ -87,15 +97,23 @@ export function FilmSheet({
   const vouchGroups = [...new Set(recs.map((r) => r.group_id))].filter(
     (g) => !myRecs.some((r) => r.group_id === g),
   );
-  const prompting = recommending || vouching || rating;
+  const prompting = !!recommending || vouching || rating || sent;
+
+  function promptDone(recommended: boolean) {
+    if (recommended) return setSent(true);
+    // "Not now" after a 👍 still has the rating to show; otherwise go back to the title.
+    if (recommending === "loved") onChanged();
+    setRecommending(null);
+    setVouching(false);
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-modal aria-label={film.title}>
-      <button className="absolute inset-0 animate-fade bg-black/70 backdrop-blur-sm" onClick={onClose} aria-label="Close" />
+      <button className="absolute inset-0 animate-fade bg-black/70 backdrop-blur-sm" onClick={close} aria-label="Close" />
       <div className="relative max-h-[92dvh] w-full max-w-xl animate-sheet overflow-y-auto rounded-t-[28px] border border-b-0 border-line bg-surface pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <Backdrop film={film} className="h-56" />
         <button
-          onClick={onClose}
+          onClick={close}
           className="absolute top-4 right-4 z-10 rounded-full bg-black/50 p-2 text-text backdrop-blur"
           aria-label="Close"
         >
@@ -117,6 +135,15 @@ export function FilmSheet({
           <div className="mt-4 flex flex-wrap gap-2">
             <TrailerButton trailerKey={film.trailer_key} />
             <ImdbLink imdbId={film.imdb_id} title={film.title} year={film.release_year} />
+            {canRecommend && !prompting && (
+              <button
+                className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3.5 py-1.5 text-sm font-medium text-accent transition hover:bg-accent/15"
+                onClick={() => setRecommending("button")}
+                disabled={busy}
+              >
+                <Send className="h-3.5 w-3.5" /> Recommend
+              </button>
+            )}
           </div>
           {film.tagline && <p className="display mt-4 text-lg text-accent/90 italic">{film.tagline}</p>}
           {film.overview && <p className="mt-3 text-[15px] leading-relaxed text-muted">{film.overview}</p>}
@@ -137,10 +164,20 @@ export function FilmSheet({
           </div>
 
           <div className="mt-6 space-y-2">
-            {recommending ? (
-              <RecommendPrompt titleId={film.id} meId={meId} onDone={onChanged} />
+            {sent ? (
+              <div className="animate-rise text-center" role="status">
+                <p className="display text-[28px] leading-tight">
+                  Recommended<span className="text-accent italic">.</span>
+                </p>
+                <p className="mt-1 text-sm text-muted">Your friends will see it in the group.</p>
+                <button className="btn-primary mt-4 w-full" onClick={close}>
+                  Done
+                </button>
+              </div>
+            ) : recommending ? (
+              <RecommendPrompt titleId={film.id} meId={meId} loved={recommending === "loved"} onDone={promptDone} />
             ) : vouching ? (
-              <RecommendPrompt titleId={film.id} meId={meId} vouchIn={vouchGroups} onDone={onChanged} />
+              <RecommendPrompt titleId={film.id} meId={meId} vouchIn={vouchGroups} onDone={promptDone} />
             ) : rating ? (
               <Rate onRate={(r) => set("watched", r)} busy={busy} />
             ) : mine?.status === "watched" ? (

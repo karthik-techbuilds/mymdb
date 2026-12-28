@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Send, Sparkles } from "lucide-react";
+import { openGroups, type OpenGroup } from "@/lib/recommend";
 import { createClient } from "@/lib/supabase/client";
 import { MoodPicker } from "./MoodPicker";
 
-type G = { id: string; name: string };
-
-// "Loved it? Recommend it." Shown after a 👍; one tap shares the title with a group.
+// Shares a title with your groups: after a 👍 ("Loved it? Recommend it."), or from a
+// Recommend button (`loved` off).
 // As a "vouch", it adds you as another recommender in groups where someone
 // already recommended it: each extra recommender is a vote and makes it more
 // likely to be picked.
@@ -16,14 +16,16 @@ export function RecommendPrompt({
   meId,
   onDone,
   vouchIn,
+  loved = true,
 }: {
   titleId: string;
   meId: string;
   onDone: (recommended: boolean) => void;
   vouchIn?: string[]; // group ids to limit to; set when vouching
+  loved?: boolean;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const [groups, setGroups] = useState<G[] | null>(null);
+  const [groups, setGroups] = useState<OpenGroup[] | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [moods, setMoods] = useState<string[]>([]);
@@ -47,17 +49,18 @@ export function RecommendPrompt({
 
   useEffect(() => {
     (async () => {
-      const [g, mine] = await Promise.all([
-        supabase.from("groups").select("id, name").order("name"),
-        supabase.from("recommendations").select("group_id").eq("title_id", titleId).eq("recommended_by", meId),
-      ]);
-      const already = new Set((mine.data ?? []).map((r) => r.group_id as string));
-      const open = (g.data ?? []).filter((x) => !already.has(x.id) && (!vouchIn || vouchIn.includes(x.id)));
+      const open = (await openGroups(supabase, titleId, meId)).filter((x) => !vouchIn || vouchIn.includes(x.id));
       setGroups(open);
       if (open.length === 1) setChosen([open[0].id]);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- vouchIn is a fresh array each render
   }, [meId, supabase, titleId]);
+
+  // The form can open below the fold, at the end of a long title sheet.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (groups?.length) void form.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [groups]);
 
   // Nowhere left to recommend it (no groups, or already recommended everywhere).
   const skipped = useRef(false);
@@ -93,7 +96,7 @@ export function RecommendPrompt({
   if (!groups?.length) return <Loader2 className="mx-auto h-5 w-5 animate-spin text-faint" />;
 
   return (
-    <div className="animate-rise space-y-4">
+    <div ref={form} className="animate-rise space-y-4">
       <div className="text-center">
         {vouchIn ? (
           <>
@@ -105,7 +108,7 @@ export function RecommendPrompt({
         ) : (
           <>
             <p className="display text-[28px] leading-tight">
-              Loved it? <span className="text-accent italic">Recommend it.</span>
+              {loved ? "Loved it?" : "Worth watching?"} <span className="text-accent italic">Recommend it.</span>
             </p>
             <p className="mt-1 text-sm text-muted">Your friends will see it, with your note.</p>
           </>

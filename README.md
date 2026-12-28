@@ -65,7 +65,7 @@ One-time setup:
 4. **Optional approval.** **Settings → Environments → production** → add yourself as a required reviewer, so every apply waits for your click.
 
 ### 6. Notifications (optional)
-Web push to phones and browsers, switched on per device under **You → Notifications**. On iPhone it needs iOS 16.4+ and the app on the Home Screen. Until this is set up, the section stays hidden.
+Web push to phones and browsers, switched on per device from the card on Home or under **You → Notifications**. On iPhone it needs iOS 16.4+ and the app on the Home Screen. Until this is set up, the section stays hidden.
 
 1. Make a key pair once: `npx web-push generate-vapid-keys`. Add the two values as `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, locally and on Vercel, then deploy (the public key is built into the app). Keep the pair: changing it means everyone has to turn notifications on again.
 2. Apply migration `0013`, then tell the database where the app is, in the Supabase SQL editor:

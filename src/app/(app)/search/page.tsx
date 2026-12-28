@@ -6,6 +6,7 @@ import { Check, ChevronRight, Loader2, Search, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { setFilmStatus } from "@/lib/filmStatus";
 import { languageName } from "@/lib/format";
+import { rankTitles } from "@/lib/titleMatch";
 import { useLibrary, type LibRec } from "@/lib/useLibrary";
 import { useMe } from "@/lib/useMe";
 import type { Film, SearchResult } from "@/lib/types";
@@ -23,7 +24,8 @@ const STATUS: Record<string, string> = {
   dismissed: "you skipped it",
 };
 
-// One search for everything: what your groups and list already have first, then all of TMDB.
+// One search for everything. Titles that match what you typed come first, wherever they're
+// from; then titles from your groups and list that fit it as a description; then the rest of TMDB.
 export default function SearchPage() {
   const { me } = useMe();
   const supabase = useMemo(() => createClient(), []);
@@ -41,30 +43,40 @@ export default function SearchPage() {
 
   useEffect(() => {
     if (term.length < 2) return;
+    let live = true; // a slow answer to an earlier term must not replace this one's
     const t = setTimeout(async () => {
       setSearching(true);
       const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(term)}`)
         .then((r) => r.json())
         .catch(() => ({ error: "Search is unavailable right now" }));
+      if (!live) return;
       setSearching(false);
       if (res.error) return setError(res.error);
       setError(null);
       setResults(res.results);
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+      setSearching(false);
+    };
   }, [term]);
 
   // Titles from your groups and list that fit what you typed, by meaning as well as words
   // ("slow quiet romance"). Failures just hide the section; title search still works.
   useEffect(() => {
     if (term.length < 3) return;
+    let live = true;
     const t = setTimeout(async () => {
       const res = await fetch(`/api/search/meaning?q=${encodeURIComponent(term)}`)
         .then((r) => r.json())
         .catch(() => ({}));
-      setMeaning(res.results ?? []);
+      if (live) setMeaning(res.results ?? []);
     }, 500);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [term]);
 
   // Everything you can already see: group recommendations plus your own list.
@@ -75,17 +87,15 @@ export default function SearchPage() {
     return m;
   }, [films, list]);
 
-  const local = useMemo(() => {
-    if (!term) return [];
-    return [...known.values()].filter(
-      ({ film }) => film.title.toLowerCase().includes(term) || film.original_title?.toLowerCase().includes(term),
-    );
-  }, [known, term]);
+  const { titles, rest } = useMemo(() => {
+    if (!term) return { titles: [], rest: [] };
+    const others = term.length < 2 ? [] : results.filter((r) => !known.has(r.id));
+    const mine = [...known.values()].map((k) => ({ ...k, title: k.film.title, original_title: k.film.original_title }));
+    return rankTitles(mine, others, term);
+  }, [known, results, term]);
 
-  const localIds = new Set(local.map((l) => l.film.id));
-  const described = term.length < 3 ? [] : meaning.filter((m) => !localIds.has(m.film.id));
-
-  const rest = term.length < 2 ? [] : results.filter((r) => !known.has(r.id));
+  const titleIds = new Set(titles.map((t) => (t.mine ? t.item.film.id : t.item.id)));
+  const described = term.length < 3 ? [] : meaning.filter((m) => !titleIds.has(m.film.id));
 
   // The film must be in the shared cache before it can be listed or recommended.
   async function cache(id: string): Promise<Film | null> {
@@ -131,6 +141,68 @@ export default function SearchPage() {
       .join(" · ");
   };
 
+  // A title from your groups or list. `note` is the friend's note that matched, if one did.
+  const knownRow = (film: Film, recs: LibRec[], note?: string | null) => (
+    <li key={film.id}>
+      <button
+        className="flex w-full items-center gap-3 rounded-2xl py-2 text-left transition active:bg-surface-2"
+        onClick={() => setOpen({ film, recs })}
+      >
+        <Poster path={film.poster_path} title={film.title} size="w185" className="w-12 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{film.title}</span>
+          <span className="block text-xs text-faint">
+            {film.media_type === "tv" && <SeriesTag className="mr-1.5" />}
+            {describe(film, recs)}
+          </span>
+          {note && <span className="mt-0.5 block truncate text-xs text-muted italic">&ldquo;{note}&rdquo;</span>}
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
+      </button>
+    </li>
+  );
+
+  const otherRow = (r: SearchResult) => (
+    <li key={r.id} className="flex items-center gap-3 py-2">
+      <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => openResult(r)}>
+        <Poster path={r.poster_path} title={r.title} size="w185" className="w-12 shrink-0" />
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{r.title}</span>
+          {r.original_title !== r.title && (
+            <span className="block truncate text-xs text-faint">{r.original_title}</span>
+          )}
+          <span className="block text-xs text-faint">
+            {r.media_type === "tv" && <SeriesTag className="mr-1.5" />}
+            {[r.release_year, languageName(r.original_language)].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+      </button>
+      {busy === r.id ? (
+        <Loader2 className="mx-3 h-4 w-4 shrink-0 animate-spin text-faint" />
+      ) : added.has(r.id) ? (
+        <span className="flex shrink-0 items-center gap-1 px-2 text-[13px] text-good">
+          <Check className="h-4 w-4" /> Listed
+        </span>
+      ) : (
+        <>
+          <button
+            className="min-h-10 shrink-0 rounded-xl border border-line bg-surface-2 px-3 text-[13px] font-medium"
+            onClick={() => addToList(r)}
+            aria-label={`Add ${r.title} to my list`}
+          >
+            + List
+          </button>
+          <button
+            className="min-h-10 shrink-0 rounded-xl border border-accent/50 bg-accent/10 px-3 text-[13px] font-medium text-accent"
+            onClick={() => openResult(r, "recommend")}
+          >
+            Recommend
+          </button>
+        </>
+      )}
+    </li>
+  );
+
   return (
     <section>
       <div className="flex items-center gap-2.5">
@@ -163,29 +235,10 @@ export default function SearchPage() {
         </p>
       )}
 
-      {local.length > 0 && (
+      {titles.length > 0 && (
         <>
-          <p className="eyebrow mt-7 mb-1.5">In your groups and list</p>
-          <ul>
-            {local.map(({ film, recs }) => (
-              <li key={film.id}>
-                <button
-                  className="flex w-full items-center gap-3 rounded-2xl py-2 text-left transition active:bg-surface-2"
-                  onClick={() => setOpen({ film, recs })}
-                >
-                  <Poster path={film.poster_path} title={film.title} size="w185" className="w-12 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{film.title}</span>
-                    <span className="block text-xs text-faint">
-                      {film.media_type === "tv" && <SeriesTag className="mr-1.5" />}
-                      {describe(film, recs)}
-                    </span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <p className="eyebrow mt-7 mb-1.5">Titles</p>
+          <ul>{titles.map((t) => (t.mine ? knownRow(t.item.film, t.item.recs) : otherRow(t.item)))}</ul>
         </>
       )}
 
@@ -195,83 +248,21 @@ export default function SearchPage() {
             <Sparkles className="h-3.5 w-3.5" /> Fits your description
           </p>
           <ul>
-            {described.map(({ film, matched, note }) => {
-              const recs = known.get(film.id)?.recs ?? [];
-              return (
-                <li key={film.id}>
-                  <button
-                    className="flex w-full items-center gap-3 rounded-2xl py-2 text-left transition active:bg-surface-2"
-                    onClick={() => setOpen({ film, recs })}
-                  >
-                    <Poster path={film.poster_path} title={film.title} size="w185" className="w-12 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{film.title}</span>
-                      <span className="block text-xs text-faint">
-                        {film.media_type === "tv" && <SeriesTag className="mr-1.5" />}
-                        {describe(film, recs)}
-                      </span>
-                      {matched === "note" && note && (
-                        <span className="mt-0.5 block truncate text-xs text-muted italic">&ldquo;{note}&rdquo;</span>
-                      )}
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
-                  </button>
-                </li>
-              );
-            })}
+            {described.map(({ film, matched, note }) =>
+              knownRow(film, known.get(film.id)?.recs ?? [], matched === "note" ? note : null),
+            )}
           </ul>
         </>
       )}
 
       {rest.length > 0 && (
         <>
-          <p className="eyebrow mt-7 mb-1.5">{local.length || described.length ? "Everything else" : "Results"}</p>
-          <ul>
-            {rest.map((r) => (
-              <li key={r.id} className="flex items-center gap-3 py-2">
-                <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => openResult(r)}>
-                  <Poster path={r.poster_path} title={r.title} size="w185" className="w-12 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{r.title}</span>
-                    {r.original_title !== r.title && (
-                      <span className="block truncate text-xs text-faint">{r.original_title}</span>
-                    )}
-                    <span className="block text-xs text-faint">
-                      {r.media_type === "tv" && <SeriesTag className="mr-1.5" />}
-                      {[r.release_year, languageName(r.original_language)].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                </button>
-                {busy === r.id ? (
-                  <Loader2 className="mx-3 h-4 w-4 shrink-0 animate-spin text-faint" />
-                ) : added.has(r.id) ? (
-                  <span className="flex shrink-0 items-center gap-1 px-2 text-[13px] text-good">
-                    <Check className="h-4 w-4" /> Listed
-                  </span>
-                ) : (
-                  <>
-                    <button
-                      className="min-h-10 shrink-0 rounded-xl border border-line bg-surface-2 px-3 text-[13px] font-medium"
-                      onClick={() => addToList(r)}
-                      aria-label={`Add ${r.title} to my list`}
-                    >
-                      + List
-                    </button>
-                    <button
-                      className="min-h-10 shrink-0 rounded-xl border border-accent/50 bg-accent/10 px-3 text-[13px] font-medium text-accent"
-                      onClick={() => openResult(r, "recommend")}
-                    >
-                      Recommend
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          <p className="eyebrow mt-7 mb-1.5">{titles.length || described.length ? "More titles" : "Results"}</p>
+          <ul>{rest.map(otherRow)}</ul>
         </>
       )}
 
-      {term.length >= 2 && !searching && !local.length && !described.length && !rest.length && !error && (
+      {term.length >= 2 && !searching && !titles.length && !described.length && !rest.length && !error && (
         <p className="mt-8 text-center text-sm text-muted">No matches.</p>
       )}
       {error && <p className="mt-4 text-sm text-bad">{error}</p>}
